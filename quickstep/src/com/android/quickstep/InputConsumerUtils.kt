@@ -28,7 +28,6 @@ import com.android.launcher3.statemanager.StatefulContainer
 import com.android.launcher3.taskbar.TaskbarApiProxy
 import com.android.launcher3.taskbar.TaskbarManager
 import com.android.launcher3.util.LockedUserState.Companion.get
-import com.android.launcher3.somethingos.SomethingTaskbar
 import com.android.quickstep.inputconsumers.AccessibilityInputConsumer
 import com.android.quickstep.inputconsumers.AssistantInputConsumer
 import com.android.quickstep.inputconsumers.BubbleBarInputConsumer
@@ -236,9 +235,7 @@ object InputConsumerUtils {
                 val useTaskbarConsumer =
                     (tac.deviceProfile.deviceProperties.taskbarConfiguration.isTaskbarPresent &&
                         !tac.isPhoneMode &&
-                        !tac.isInStashedLauncherState &&
-                        // SomethingOS: no taskbar in apps; the swipe goes home, as on phones
-                        !SomethingTaskbar.hiddenInApps(tac))
+                        !tac.isInStashedLauncherState)
                 if (canStartSystemGesture && useTaskbarConsumer) {
                     reasonString.append(
                         "%s%s%sTaskbarActivityContext != null, " +

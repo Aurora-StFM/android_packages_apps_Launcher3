@@ -177,6 +177,11 @@ public class SettingsCache extends ContentObserver {
         } else if (keyUri.toString().startsWith(GLOBAL_URI_PREFIX)) {
             newVal = Settings.Global.getInt(mResolver, key, defaultValue) == 1;
         } else if (keyUri.toString().startsWith(LINEAGE_SYSTEM_URI_PREFIX)) {
+            // SomethingOS: no taskbar, whatever the setting says (its switch is hidden): the
+            // launcher draws the phone's gesture handle instead, in apps and on the home screen
+            if (LineageSettings.System.ENABLE_TASKBAR.equals(key)) {
+                return false;
+            }
             newVal = LineageSettings.System.getInt(mResolver, key, defaultValue) == 1;
         } else { // SETTING_SECURE
             newVal = Settings.Secure.getInt(mResolver, key, defaultValue) == 1;
