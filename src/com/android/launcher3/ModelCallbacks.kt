@@ -49,6 +49,7 @@ import com.android.launcher3.util.RunnableList
 import com.android.launcher3.util.TraceHelper
 import com.android.launcher3.util.ViewOnDrawExecutor
 import com.android.launcher3.widget.model.WidgetsListBaseEntry
+import com.android.launcher3.somethingos.SomethingSquareGrid
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CompletionStage
 import java.util.concurrent.Executor
@@ -154,7 +155,11 @@ class ModelCallbacks(private var launcher: Launcher) : BgDataModel.Callbacks {
                 "hotseat layout was vertical: ${launcher.hotseat?.isHasVerticalHotseat}" +
                 " and is setting to ${launcher.deviceProfile.isVerticalBarLayout}",
         )
-        launcher.hotseat?.resetLayout(launcher.deviceProfile.isVerticalBarLayout)
+        // SomethingOS: also the square grid's dock column in landscape
+        launcher.hotseat?.resetLayout(
+            launcher.deviceProfile.isVerticalBarLayout ||
+                SomethingSquareGrid.verticalDock(launcher.deviceProfile)
+        )
         launcher.startBinding()
         TraceHelper.INSTANCE.endSection()
     }

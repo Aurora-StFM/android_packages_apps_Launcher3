@@ -7,6 +7,7 @@ package com.android.launcher3.somethingos
 
 import android.graphics.Point
 import android.graphics.Rect
+import com.android.launcher3.DeviceProfile
 import com.android.launcher3.InvariantDeviceProfile
 import com.android.launcher3.deviceprofile.DeviceProperties
 import com.android.launcher3.deviceprofile.WorkspaceProfile
@@ -17,7 +18,8 @@ import kotlin.math.min
  * SomethingOS's square home grid for tablets (docs/design/home-screen.md in the vendor repo):
  * 5 x 5 square cells, the same size in both orientations, centred, with room for the widget
  * area ([SomethingWidgetArea]): two more rows of cells above the grid in portrait, two more
- * columns to its left in landscape.
+ * columns to its left in landscape. In landscape the dock is a column on the right of the grid
+ * ([verticalDock]), one cell wide, with its first icon at the bottom.
  *
  * Launcher3 works out the workspace's padding and cell size from the grid option
  * (`somethingos_5_by_5` in res/xml/device_profiles.xml); this then grows the padding so the
@@ -30,8 +32,10 @@ object SomethingSquareGrid {
     const val ROWS = 5
     /** The widget area's depth in cells (5 x 2 in portrait, 2 x 5 in landscape). */
     const val AREA_CELLS = 2
-    /** Gap between the widget area and the grid, in grid gaps. */
+    /** Gap between the widget area and the grid, in grid gaps (also grid to dock). */
     const val AREA_GAP = 2
+    /** The landscape dock's width in cells. */
+    const val DOCK_CELLS = 1
 
     fun applies(inv: InvariantDeviceProfile, properties: DeviceProperties): Boolean =
         inv.dbFile == DB_FILE &&
@@ -41,13 +45,23 @@ object SomethingSquareGrid {
             inv.numRows == ROWS
 
     /**
+     * Whether the dock is a column on the right: on the square grid, in landscape (both ways
+     * round, unlike phones, where it moves to the left when upside down). The dock's own layout,
+     * Launcher's cell mapping and the model callbacks all follow this.
+     */
+    @JvmStatic
+    fun verticalDock(dp: DeviceProfile): Boolean =
+        applies(dp.inv, dp.deviceProperties) && dp.deviceProperties.isLandscape
+
+    /**
      * [profile] with its padding changed so the cells are square, the same size in both
      * orientations, and the grid centred.
      *
      * Launcher3's tablet side margins aren't kept (in portrait they're wide, which made the cells
      * smaller than in landscape): the block of grid and widget area is centred across the width
-     * with at least one gap at each side. Above and below, Launcher3's padding is kept, as it
-     * leaves room for the status bar and the dock.
+     * with at least one gap at each side. Above, Launcher3's padding is kept (status bar). Below,
+     * in portrait it's kept too (the dock); in landscape the dock is a column on the right
+     * instead, so only a gap is left below and the dock's column is added at the right.
      */
     fun squareUp(profile: WorkspaceProfile, properties: DeviceProperties): WorkspaceProfile {
         val gap = max(profile.cellLayoutBorderSpacePx.x, profile.cellLayoutBorderSpacePx.y)
@@ -58,19 +72,25 @@ object SomethingSquareGrid {
         // Width: everything but the insets (availableWidthPx), less a gap at each side
         val horizontalUsed = cellPadding.left + cellPadding.right + 2 * gap
         val availableWidth = properties.availableWidthPx - horizontalUsed
-        // Height: Launcher3's top and bottom padding (status bar, dock) are kept
-        val verticalUsed =
-            properties.heightPx - properties.availableHeightPx + padding.top + padding.bottom +
-                cellPadding.top + cellPadding.bottom
+        // Height: the insets and Launcher3's top padding (status bar), plus below the grid either
+        // Launcher3's bottom padding (portrait: the dock) or a gap (landscape: dock on the right).
+        // Launcher3 puts the dock at the bottom on tablets in both orientations, so its bottom
+        // padding is the portrait one either way.
+        val verticalAbove =
+            properties.heightPx - properties.availableHeightPx + padding.top + cellPadding.top +
+                cellPadding.bottom
+        val portraitVerticalUsed = verticalAbove + padding.bottom
+        val landscapeVerticalUsed = verticalAbove + gap
+        val verticalUsed = if (landscape) landscapeVerticalUsed else portraitVerticalUsed
         val availableHeight = properties.heightPx - verticalUsed
         if (availableWidth <= 0 || availableHeight <= 0) return profile
 
         // The same side in both orientations: the smaller of what fits now and what fits when
-        // rotated (estimated by swapping the screen's sides; the space used above and below is
-        // about the same either way, the status bar and the dock)
+        // rotated (estimated by swapping the screen's sides)
         val rotatedWidth =
             properties.heightPx - (properties.widthPx - properties.availableWidthPx) - horizontalUsed
-        val rotatedHeight = properties.widthPx - verticalUsed
+        val rotatedHeight =
+            properties.widthPx - if (landscape) portraitVerticalUsed else landscapeVerticalUsed
         val side =
             min(
                 fit(availableWidth, availableHeight, gap, landscape),
@@ -80,19 +100,21 @@ object SomethingSquareGrid {
 
         val gridSize = COLUMNS * side + (COLUMNS - 1) * gap
         val area = AREA_CELLS * side + (AREA_CELLS - 1 + AREA_GAP) * gap
-        val blockWidth = gridSize + if (landscape) area else 0
+        val dock = AREA_GAP * gap + DOCK_CELLS * side
+        val blockWidth = gridSize + if (landscape) area + dock else 0
         val blockHeight = gridSize + if (landscape) 0 else area
         val spareX = availableWidth - blockWidth
         val spareY = availableHeight - blockHeight
-        // Centred; the grid sits at the end of the block, the widget area before it
+        // Centred: widget area, grid, then (landscape) the dock's column
         val left = gap + spareX / 2 + if (landscape) area else 0
-        val right = gap + (spareX - spareX / 2)
+        val right = gap + (spareX - spareX / 2) + if (landscape) dock else 0
+        val bottom = if (landscape) gap else padding.bottom
         val newPadding =
             Rect(
                 left,
                 padding.top + spareY / 2 + if (landscape) 0 else area,
                 right,
-                padding.bottom + (spareY - spareY / 2),
+                bottom + (spareY - spareY / 2),
             )
         return profile.copy(workspacePadding = newPadding, cellSize = Point(side, side))
     }
@@ -104,8 +126,9 @@ object SomethingSquareGrid {
         // it and AREA_GAP gaps before the grid, on one side
         val extraCells = AREA_CELLS
         val extraGaps = (AREA_CELLS - 1) + AREA_GAP
-        val widthCells = COLUMNS + if (landscape) extraCells else 0
-        val widthGaps = (COLUMNS - 1) + if (landscape) extraGaps else 0
+        // In landscape the dock's column follows the grid: AREA_GAP gaps and DOCK_CELLS cells
+        val widthCells = COLUMNS + if (landscape) extraCells + DOCK_CELLS else 0
+        val widthGaps = (COLUMNS - 1) + if (landscape) extraGaps + AREA_GAP else 0
         val heightCells = ROWS + if (landscape) 0 else extraCells
         val heightGaps = (ROWS - 1) + if (landscape) 0 else extraGaps
         return min((width - widthGaps * gap) / widthCells, (height - heightGaps * gap) / heightCells)

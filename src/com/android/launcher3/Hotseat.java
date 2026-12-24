@@ -52,6 +52,8 @@ import com.android.launcher3.util.MultiTranslateDelegate;
 import com.android.launcher3.util.MultiValueAlpha;
 import com.android.launcher3.views.ActivityContext;
 import com.android.launcher3.widget.PendingAddWidgetInfo;
+import com.android.launcher3.somethingos.SomethingDrawerCard;
+import com.android.launcher3.somethingos.SomethingSquareGrid;
 
 import java.io.PrintWriter;
 import java.lang.annotation.Retention;
@@ -269,6 +271,19 @@ public class Hotseat extends CellLayout implements Insettable {
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) getLayoutParams();
         DeviceProfile grid = mActivity.getDeviceProfile();
 
+        // SomethingOS: the square grid's dock is a column right of the grid in landscape
+        if (SomethingSquareGrid.verticalDock(grid)) {
+            if (mQsb != null) {
+                mQsb.setVisibility(View.GONE);
+            }
+            setPadding(0, 0, 0, 0);
+            somethingPlaceDock();
+            InsettableFrameLayout.dispatchInsets(this, insets);
+            return;
+        }
+        // SomethingOS: clear the dock column's position (back from landscape)
+        lp.leftMargin = lp.topMargin = lp.rightMargin = lp.bottomMargin = 0;
+
         if (grid.isVerticalBarLayout()) {
             if (mQsb != null) {
                 mQsb.setVisibility(View.GONE);
@@ -299,6 +314,39 @@ public class Hotseat extends CellLayout implements Insettable {
     public void setWorkspace(Workspace<?> w) {
         mWorkspace = w;
         setCellLayoutContainer(w);
+        // SomethingOS: the dock column follows the grid, which is placed when the workspace is
+        w.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> post(this::somethingPlaceDock));
+    }
+
+    /**
+     * SomethingOS: in landscape on the square grid, the dock is a column one cell wide, AREA_GAP
+     * gaps right of the grid and as tall as it; its icons are spread down it, the first at the
+     * bottom (getCellYFromOrder).
+     */
+    private void somethingPlaceDock() {
+        DeviceProfile dp = mActivity.getDeviceProfile();
+        if (!SomethingSquareGrid.verticalDock(dp)) return;
+        Rect grid = SomethingDrawerCard.gridInDragLayer(mActivity);
+        if (grid == null) return;
+        int side = dp.getWorkspaceProfile().getCellSize().x;
+        int gap = Math.max(dp.getWorkspaceProfile().getCellLayoutBorderSpacePx().x,
+                dp.getWorkspaceProfile().getCellLayoutBorderSpacePx().y);
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) getLayoutParams();
+        int width = SomethingSquareGrid.DOCK_CELLS * side;
+        int height = grid.height();
+        int left = grid.right + SomethingSquareGrid.AREA_GAP * gap;
+        int top = grid.top;
+        if (lp.gravity != (Gravity.TOP | Gravity.LEFT) || lp.width != width
+                || lp.height != height || lp.leftMargin != left || lp.topMargin != top) {
+            lp.gravity = Gravity.TOP | Gravity.LEFT;
+            lp.width = width;
+            lp.height = height;
+            lp.leftMargin = left;
+            lp.topMargin = top;
+            lp.rightMargin = 0;
+            lp.bottomMargin = 0;
+            setLayoutParams(lp);
+        }
     }
 
     @Override

@@ -193,6 +193,7 @@ import com.android.launcher3.util.StartActivityParams;
 import com.android.launcher3.util.TouchController;
 import com.android.launcher3.util.WindowBlurState;
 import com.android.launcher3.views.FloatingIconView;
+import com.android.launcher3.somethingos.SomethingSquareGrid;
 import com.android.quickstep.BaseContainerInterface;
 import com.android.quickstep.LauncherActivityInterface;
 import com.android.quickstep.OverviewComponentObserver;
@@ -610,6 +611,8 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
                 && started
                 && isUserActive()
                 && !profile.isVerticalBarLayout()
+                // SomethingOS: no dock along the bottom to keep clear with the dock column
+                && !SomethingSquareGrid.verticalDock(profile)
                 && !mIsOverlayVisible;
         SystemUiProxy.INSTANCE.get(this)
                 .setLauncherKeepClearAreaHeight(visible,
