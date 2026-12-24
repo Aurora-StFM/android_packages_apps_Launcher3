@@ -59,28 +59,33 @@ object SomethingSquareGrid {
      *
      * Launcher3's tablet side margins aren't kept (in portrait they're wide, which made the cells
      * smaller than in landscape): the block of grid and widget area is centred across the width
-     * with at least one gap at each side. Above, Launcher3's padding is kept (status bar). Below,
-     * in portrait it's kept too (the dock); in landscape the dock is a column on the right
-     * instead, so only a gap is left below and the dock's column is added at the right.
+     * with at least one gap at each side. Launcher3's top and bottom padding aren't used either: on
+     * tablets in portrait they hold all the spare height, which made the landscape estimate far
+     * too small. Instead: the insets and a gap above; below, the dock's height ([hotseatBarSize])
+     * and a gap in portrait, just a gap in landscape (the dock is a column on the right there).
      */
-    fun squareUp(profile: WorkspaceProfile, properties: DeviceProperties): WorkspaceProfile {
+    fun squareUp(
+        profile: WorkspaceProfile,
+        properties: DeviceProperties,
+        hotseatBarSize: Int,
+    ): WorkspaceProfile {
         val gap = max(profile.cellLayoutBorderSpacePx.x, profile.cellLayoutBorderSpacePx.y)
-        val padding = profile.workspacePadding
         val cellPadding = profile.cellLayoutPaddingPx
         val landscape = properties.isLandscape
 
         // Width: everything but the insets (availableWidthPx), less a gap at each side
         val horizontalUsed = cellPadding.left + cellPadding.right + 2 * gap
         val availableWidth = properties.availableWidthPx - horizontalUsed
-        // Height: the insets and Launcher3's top padding (status bar), plus below the grid either
-        // Launcher3's bottom padding (portrait: the dock) or a gap (landscape: dock on the right).
-        // Launcher3 puts the dock at the bottom on tablets in both orientations, so its bottom
-        // padding is the portrait one either way.
+        // Height: the insets (status bar, gesture handle) and a gap above; below, the dock and a
+        // gap in portrait, a gap in landscape. The same either way round, so the rotated estimate
+        // below is good.
+        val portraitBottom = hotseatBarSize + gap
+        val landscapeBottom = gap
         val verticalAbove =
-            properties.heightPx - properties.availableHeightPx + padding.top + cellPadding.top +
+            properties.heightPx - properties.availableHeightPx + gap + cellPadding.top +
                 cellPadding.bottom
-        val portraitVerticalUsed = verticalAbove + padding.bottom
-        val landscapeVerticalUsed = verticalAbove + gap
+        val portraitVerticalUsed = verticalAbove + portraitBottom
+        val landscapeVerticalUsed = verticalAbove + landscapeBottom
         val verticalUsed = if (landscape) landscapeVerticalUsed else portraitVerticalUsed
         val availableHeight = properties.heightPx - verticalUsed
         if (availableWidth <= 0 || availableHeight <= 0) return profile
@@ -108,11 +113,11 @@ object SomethingSquareGrid {
         // Centred: widget area, grid, then (landscape) the dock's column
         val left = gap + spareX / 2 + if (landscape) area else 0
         val right = gap + (spareX - spareX / 2) + if (landscape) dock else 0
-        val bottom = if (landscape) gap else padding.bottom
+        val bottom = if (landscape) landscapeBottom else portraitBottom
         val newPadding =
             Rect(
                 left,
-                padding.top + spareY / 2 + if (landscape) 0 else area,
+                gap + spareY / 2 + if (landscape) 0 else area,
                 right,
                 bottom + (spareY - spareY / 2),
             )

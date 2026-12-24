@@ -396,7 +396,8 @@ public class DeviceProfile {
         // SomethingOS: the square 5 x 5 grid on tablets (cells made square, grid centred)
         if (SomethingSquareGrid.INSTANCE.applies(inv, mDeviceProperties)) {
             mWorkspaceProfile = SomethingSquareGrid.INSTANCE.squareUp(
-                    mWorkspaceProfile, mDeviceProperties);
+                    mWorkspaceProfile, mDeviceProperties,
+                    hotseatProfileInitialValues.getBarSizePx());
         }
 
         if (mIsResponsiveGrid) {
