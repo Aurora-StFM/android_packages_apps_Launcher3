@@ -57,6 +57,7 @@ import com.android.launcher3.util.OnboardingPrefs.TASKBAR_SEARCH_EDU_SEEN
 import com.android.launcher3.util.Preconditions
 import com.android.launcher3.views.ActivityContext
 import com.android.launcher3.views.BaseDragLayer
+import com.android.launcher3.somethingos.SomethingTaskbar
 import com.android.quickstep.util.ContextualSearchInvoker
 import com.android.quickstep.util.LottieAnimationColorUtils
 import com.android.quickstep.util.SystemUiFlagUtils.isLocked
@@ -116,6 +117,8 @@ constructor(
                 !activityContext.isPhoneMode &&
                 !activityContext.isTinyTaskbar &&
                 !activityContext.isDesktopFormFactor &&
+                // SomethingOS: no taskbar in apps, so nothing to teach about it
+                !SomethingTaskbar.hiddenInApps(activityContext) &&
                 !UserManager.isDeviceInDemoMode(activityContext)
         }
 
