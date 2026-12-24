@@ -128,36 +128,16 @@ constructor(context: Context, attrs: AttributeSet? = null) : FrameLayout(context
             visibility = GONE
             return
         }
-        val workspace = launcher.workspace ?: return
-        val parent = parent as? View ?: return
         val profile = dp.workspaceProfile
         side = profile.cellSize.x
         gap = maxOf(profile.cellLayoutBorderSpacePx.x, profile.cellLayoutBorderSpacePx.y)
         landscape = dp.deviceProperties.isLandscape
         if (side <= 0) return
 
-        // The grid's top left in the parent (the drag layer): the workspace's position, its
-        // padding and the cell layout's padding
-        val workspaceLocation = IntArray(2)
-        val parentLocation = IntArray(2)
-        workspace.getLocationInWindow(workspaceLocation)
-        parent.getLocationInWindow(parentLocation)
-        val gridLeft =
-            workspaceLocation[0] - parentLocation[0] + workspace.paddingLeft +
-                profile.cellLayoutPaddingPx.left
-        // The top comes from a grid page itself: the workspace's padding doesn't include
-        // everything that moves the pages down (the area sat a status bar too high). Its left
-        // isn't used, as it moves while swiping between pages.
-        val page = workspace.getChildAt(0)
-        val gridTop =
-            if (page != null && page.height > 0) {
-                val pageLocation = IntArray(2)
-                page.getLocationInWindow(pageLocation)
-                pageLocation[1] - parentLocation[1] + page.paddingTop
-            } else {
-                workspaceLocation[1] - parentLocation[1] + workspace.paddingTop +
-                    profile.cellLayoutPaddingPx.top
-            }
+        // The grid in the drag layer, this view's parent (shared with the app drawer card)
+        val grid = SomethingDrawerCard.gridInDragLayer(launcher) ?: return
+        val gridLeft = grid.left
+        val gridTop = grid.top
         val gridSize = SomethingSquareGrid.COLUMNS * side + (SomethingSquareGrid.COLUMNS - 1) * gap
         val depth = SomethingSquareGrid.AREA_CELLS * side + (SomethingSquareGrid.AREA_CELLS - 1) * gap
         val toGrid = SomethingSquareGrid.AREA_GAP * gap

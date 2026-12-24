@@ -46,6 +46,7 @@ import com.android.launcher3.allapps.SearchUiManager;
 import com.android.launcher3.search.SearchCallback;
 import com.android.launcher3.util.ApiWrapper;
 import com.android.launcher3.views.ActivityContext;
+import com.android.launcher3.somethingos.SomethingDrawerCard;
 
 import java.util.ArrayList;
 
@@ -129,7 +130,10 @@ public class AppsSearchContainerLayout extends ExtendedEditText
         int shift = expectedLeft - left;
         setTranslationX(shift);
 
-        offsetTopAndBottom(mContentOverlap);
+        // SomethingOS: not on the drawer card, where the bar sits inside the card's edge
+        if (!SomethingDrawerCard.applies(mLauncher)) {
+            offsetTopAndBottom(mContentOverlap);
+        }
     }
 
     @Override
@@ -203,6 +207,11 @@ public class AppsSearchContainerLayout extends ExtendedEditText
     @Override
     public void setInsets(Rect insets) {
         MarginLayoutParams mlp = (MarginLayoutParams) getLayoutParams();
+        // SomethingOS: on the drawer card the container sets the bar's margins
+        if (SomethingDrawerCard.applies(mLauncher)) {
+            requestLayout();
+            return;
+        }
         if (mAppsView.getSearchUiDelegate().isSearchBarFloating()
                 || mLauncher.getDeviceProfile().getDeviceProperties().isLargeScreen()) {
             mlp.topMargin = insets.top;

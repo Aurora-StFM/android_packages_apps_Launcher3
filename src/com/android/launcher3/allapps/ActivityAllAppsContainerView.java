@@ -54,6 +54,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
+import android.view.ViewTreeObserver;
 import android.view.WindowInsets;
 import android.widget.Button;
 import android.widget.RelativeLayout;
@@ -76,6 +77,7 @@ import com.android.launcher3.Insettable;
 import com.android.launcher3.InsettableFrameLayout;
 import com.android.launcher3.R;
 import com.android.launcher3.Utilities;
+import com.android.launcher3.somethingos.SomethingDrawerCard;
 import com.android.launcher3.allapps.BaseAllAppsAdapter.AdapterItem;
 import com.android.launcher3.allapps.search.AllAppsSearchUiDelegate;
 import com.android.launcher3.allapps.search.SearchAdapterProvider;
@@ -181,6 +183,14 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
     private boolean mHasWorkApps;
     private boolean mHasPrivateApps;
     private float[] mBottomSheetCornerRadii;
+
+    // SomethingOS: the drawer as a card on the square tablet grid (SomethingDrawerCard): sized to
+    // the grid, rounded all round, opaque, with the search bar at the bottom of the card. The bar
+    // moves to the top while searching, so the keyboard doesn't cover it.
+    private boolean mSomethingCard;
+    private boolean mSomethingSearchOnTop;
+    private final ViewTreeObserver.OnGlobalFocusChangeListener mSomethingFocusListener =
+            (oldFocus, newFocus) -> somethingUpdateSearchBarPlace();
     private ScrimView mScrimView;
     private int mHeaderColor;
     private int mBottomSheetBackgroundColorBlurFallback;
@@ -340,12 +350,15 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
             mSearchUiDelegate.onInitializeSearchBar();
         }
         mActivityContext.addOnDeviceProfileChangeListener(this);
+        // SomethingOS: move the card's search bar while searching
+        getViewTreeObserver().addOnGlobalFocusChangeListener(mSomethingFocusListener);
     }
 
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
         mActivityContext.removeOnDeviceProfileChangeListener(this);
+        getViewTreeObserver().removeOnGlobalFocusChangeListener(mSomethingFocusListener);
     }
 
     public SearchUiManager getSearchUiManager() {
@@ -361,6 +374,8 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
         getMainAdapterProvider().clearHighlightedItem();
         animateToSearchState(false);
         rebindAdapters();
+        // SomethingOS: the card's search bar goes back to the bottom
+        somethingUpdateSearchBarPlace();
     }
 
     /**
@@ -655,7 +670,7 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
                 mActivityContext.getActivityComponent().getSharedAppsPool());
         setupHeader();
 
-        if (isSearchBarFloating()) {
+        if (somethingSearchBarAtBottom()) { // SomethingOS: also the card's bottom search bar
             // Keep the scroller above the search bar.
             RelativeLayout.LayoutParams scrollerLayoutParams =
                     (LayoutParams) mFastScroller.getLayoutParams();
@@ -730,7 +745,7 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
 
         removeCustomRules(rvContainer);
         removeCustomRules(getSearchRecyclerView());
-        if (isSearchBarFloating()) {
+        if (somethingSearchBarAtBottom()) { // SomethingOS: also the card's bottom search bar
             alignParentTop(rvContainer, showTabs);
             alignParentTop(getSearchRecyclerView(), /* tabs= */ false);
         } else {
@@ -773,7 +788,7 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
         mAdditionalHeaderRows.forEach(row -> mHeader.onPluginConnected(row, mActivityContext));
 
         removeCustomRules(mHeader);
-        if (isSearchBarFloating()) {
+        if (somethingSearchBarAtBottom()) { // SomethingOS: also the card's bottom search bar
             alignParentTop(mHeader, false /* includeTabsMargin */);
         } else {
             layoutBelowSearchContainer(mHeader, false /* includeTabsMargin */);
@@ -837,9 +852,11 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
     }
 
     int getBackgroundColor() {
-        return isBackgroundBlurEnabled()
+        int color = isBackgroundBlurEnabled()
                 ? mBottomSheetBackgroundColorOverBlur
                 : mBottomSheetBackgroundColorBlurFallback;
+        // SomethingOS: the card is opaque, like NothingOS's cards (it covers the grid's icons)
+        return mSomethingCard ? ColorUtils.setAlphaComponent(color, 255) : color;
     }
 
     boolean isBackgroundBlurEnabled() {
@@ -851,6 +868,107 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
      */
     protected boolean isSearchBarFloating() {
         return mSearchUiDelegate.isSearchBarFloating();
+    }
+
+    // ---- SomethingOS: the drawer card ----------------------------------------------------------
+
+    /** Whether the search bar is below the apps: floating, or at the bottom of the card. */
+    private boolean somethingSearchBarAtBottom() {
+        return isSearchBarFloating() || (mSomethingCard && !mSomethingSearchOnTop);
+    }
+
+    private int somethingSearchBarMargin() {
+        return Math.round(12 * getResources().getDisplayMetrics().density);
+    }
+
+    private void somethingSetCard(boolean card) {
+        if (card == mSomethingCard) return;
+        mSomethingCard = card;
+        mSomethingSearchOnTop = false;
+        float radius = card ? Themes.getDialogCornerRadius(getContext()) : 0;
+        if (mBottomSheetCornerRadii != null) {
+            for (int i = 4; i < 8; i++) mBottomSheetCornerRadii[i] = radius;
+        }
+        if (!isSearchBarFloating() && mSearchContainer != null) {
+            RelativeLayout.LayoutParams lp =
+                    (RelativeLayout.LayoutParams) mSearchContainer.getLayoutParams();
+            lp.removeRule(RelativeLayout.ALIGN_PARENT_TOP);
+            lp.removeRule(RelativeLayout.ALIGN_PARENT_BOTTOM);
+            lp.bottomMargin = 0;
+            mSearchContainer.setLayoutParams(lp);
+        }
+        if (card) {
+            somethingPlaceSearchBar(false);
+        } else {
+            rebindAdapters(true /* force */);
+        }
+    }
+
+    /** Pads the drawer so its sheet covers exactly the grid. */
+    private void somethingFitCard() {
+        // The grid in the drag layer, this view's parent too
+        Rect grid = SomethingDrawerCard.gridInDragLayer(mActivityContext);
+        if (grid == null) return;
+        int left = getLeft();
+        int top = getTop();
+        int width = getWidth() > 0 ? getWidth() : getMeasuredWidth();
+        int height = getHeight() > 0 ? getHeight() : getMeasuredHeight();
+        if (width <= 0 || height <= 0) return;
+        int padLeft = grid.left - left;
+        int padTop = grid.top - top;
+        int padRight = left + width - grid.right;
+        int padBottom = top + height - grid.bottom;
+        if (padLeft < 0 || padTop < 0 || padRight < 0 || padBottom < 0) return;
+        if (padLeft != getPaddingLeft() || padTop != getPaddingTop()
+                || padRight != getPaddingRight() || padBottom != getPaddingBottom()) {
+            setPadding(padLeft, padTop, padRight, padBottom);
+        }
+    }
+
+    @Override
+    protected void onLayout(boolean changed, int l, int t, int r, int b) {
+        super.onLayout(changed, l, t, r, b);
+        // SomethingOS: refit the card once laid out (the grid may have moved); setPadding only
+        // lays out again when the padding changes
+        if (mSomethingCard) {
+            post(this::somethingFitCard);
+        }
+    }
+
+    /** Search bar at the top while searching (keyboard up), else at the bottom of the card. */
+    private void somethingUpdateSearchBarPlace() {
+        if (!mSomethingCard || isSearchBarFloating() || mSearchContainer == null) return;
+        boolean top = mSearchContainer.hasFocus() || !mSearchUiManager.isSearchQueryEmpty();
+        if (top != mSomethingSearchOnTop) {
+            somethingPlaceSearchBar(top);
+        }
+    }
+
+    private void somethingPlaceSearchBar(boolean top) {
+        mSomethingSearchOnTop = top;
+        RelativeLayout.LayoutParams lp =
+                (RelativeLayout.LayoutParams) mSearchContainer.getLayoutParams();
+        lp.removeRule(RelativeLayout.ALIGN_PARENT_TOP);
+        lp.removeRule(RelativeLayout.ALIGN_PARENT_BOTTOM);
+        lp.addRule(top ? RelativeLayout.ALIGN_PARENT_TOP : RelativeLayout.ALIGN_PARENT_BOTTOM);
+        lp.topMargin = top ? somethingSearchBarMargin() : 0;
+        lp.bottomMargin = top ? 0 : somethingSearchBarMargin();
+        mSearchContainer.setLayoutParams(lp);
+
+        View rvContainer = getAppsRecyclerViewContainer();
+        View[] lists = {rvContainer, getSearchRecyclerView(), mHeader};
+        for (View v : lists) {
+            if (v == null) continue;
+            removeCustomRules(v);
+            boolean tabs = v == rvContainer && mUsingTabs;
+            if (top) {
+                layoutBelowSearchContainer(v, tabs);
+            } else {
+                alignParentTop(v, tabs);
+            }
+        }
+        applyAdapterSideAndBottomPaddings(mActivityContext.getDeviceProfile());
+        requestLayout();
     }
 
     /**
@@ -1190,6 +1308,8 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
     public void setInsets(Rect insets) {
         mInsets.set(insets);
         DeviceProfile grid = mActivityContext.getDeviceProfile();
+        // SomethingOS: whether the drawer is a card on the square grid
+        somethingSetCard(SomethingDrawerCard.applies(mActivityContext));
 
         applyAdapterSideAndBottomPaddings(grid);
 
@@ -1207,6 +1327,10 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
             int topPadding = grid.getAllAppsProfile().getPadding().top;
             setPadding(grid.getAllAppsProfile().getLeftRightMargin(), topPadding,
                     grid.getAllAppsProfile().getLeftRightMargin(), 0);
+        }
+        // SomethingOS: the card's padding is set when measuring, from where the grid is
+        if (mSomethingCard) {
+            somethingFitCard();
         }
         InsettableFrameLayout.dispatchInsets(this, insets);
     }
@@ -1268,10 +1392,15 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
 
     private void applyAdapterSideAndBottomPaddings(DeviceProfile grid) {
         int bottomPadding = Math.max(mInsets.bottom, mNavBarScrimHeight);
+        // SomethingOS: the card ends above the navigation bar, and its sides are its own
+        boolean card = mSomethingCard;
+        int cardSide = Math.round(8 * getResources().getDisplayMetrics().density);
         mAH.forEach(adapterHolder -> {
-            adapterHolder.mPadding.bottom = bottomPadding;
-            adapterHolder.mPadding.left = grid.getAllAppsProfile().getPadding().left;
-            adapterHolder.mPadding.right = grid.getAllAppsProfile().getPadding().right;
+            adapterHolder.mPadding.bottom = card ? 0 : bottomPadding;
+            adapterHolder.mPadding.left =
+                    card ? cardSide : grid.getAllAppsProfile().getPadding().left;
+            adapterHolder.mPadding.right =
+                    card ? cardSide : grid.getAllAppsProfile().getPadding().right;
             adapterHolder.applyPadding();
         });
     }
@@ -1458,7 +1587,8 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
         final float topWithScale = topNoScale + verticalScaleOffset;
         final float leftWithScale = left + horizontalScaleOffset;
         final float rightWithScale = right - horizontalScaleOffset;
-        final float bottomWithOffset = panel.getBottom() + bottomOffsetPx;
+        // SomethingOS: the card stops at its own bottom
+        final float bottomWithOffset = panel.getBottom() + (mSomethingCard ? 0 : bottomOffsetPx);
         // Draw full background panel if presenting on a sheet.
         int backgroundColor = getBackgroundColor();
         float backgroundAlpha = Color.alpha(backgroundColor) / 255.0f;
@@ -1505,7 +1635,7 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
         final float headerBottomWithScaleOnTablet = topWithScale + headerHeightNoScale * scale;
         final FloatingHeaderView headerView = getFloatingHeaderView();
         // Start adding header protection if search bar or tabs will attach to the top.
-        if (!isSearchBarFloating() || mUsingTabs) {
+        if (!somethingSearchBarAtBottom() || mUsingTabs) { // SomethingOS
             mTmpRectF.set(
                     leftWithScale,
                     topWithScale,
@@ -1566,7 +1696,7 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
     /** Returns the position of the bottom edge of the header */
     public int getHeaderBottom() {
         int bottom = (int) getTranslationY() + mHeader.getClipTop();
-        if (isSearchBarFloating()) {
+        if (somethingSearchBarAtBottom()) { // SomethingOS: also the card's bottom search bar
             return bottom + mBottomSheetBackground.getTop();
         }
         return bottom + mHeader.getTop();
@@ -1655,6 +1785,13 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
                 }
                 if (isSearchBarFloating()) {
                     bottomOffset += mSearchContainer.getHeight();
+                } else if (somethingSearchBarAtBottom()) {
+                    // SomethingOS: room for the card's search bar (not measured yet the first
+                    // time, so an estimate until it is)
+                    int barHeight = mSearchContainer.getHeight() > 0
+                            ? mSearchContainer.getHeight()
+                            : Math.round(56 * getResources().getDisplayMetrics().density);
+                    bottomOffset += barHeight + somethingSearchBarMargin();
                 }
                 mRecyclerView.setPadding(mPadding.left, mPadding.top, mPadding.right,
                         mPadding.bottom + bottomOffset);

@@ -30,6 +30,7 @@ import com.android.launcher3.R;
 import com.android.launcher3.util.Themes;
 import com.android.launcher3.views.ActivityContext;
 import com.android.launcher3.views.ScrimColors;
+import com.android.launcher3.somethingos.SomethingDrawerCard;
 import com.android.systemui.shared.system.InteractionJankMonitorWrapper;
 
 import java.util.concurrent.TimeUnit;
@@ -116,6 +117,10 @@ public class AllAppsState extends LauncherState {
 
     @Override
     public ScaleAndTranslation getWorkspaceScaleAndTranslation(Launcher launcher) {
+        // SomethingOS: the drawer card sits on the grid, so the home screen doesn't zoom out
+        if (SomethingDrawerCard.applies(launcher)) {
+            return new ScaleAndTranslation(NO_SCALE, NO_OFFSET, NO_OFFSET);
+        }
         final float scale = shouldReduceWorkspaceBlurUsage(launcher)
                 ? NO_SCALE
                 : launcher.getDeviceProfile().getWorkspaceProfile().getWorkspaceContentScale();
