@@ -118,7 +118,7 @@ class SomethingAreaEditFrame(
     /** Adds this to the launcher's drag layer, over everything. */
     fun open() {
         // Like Launcher3's own frame: one editor (or pop-up, folder) at a time
-        closeAllOpenViews(launcher, false)
+        AbstractFloatingView.closeAllOpenViews(launcher, false)
         val dragLayer = launcher.dragLayer
         val lp = BaseDragLayer.LayoutParams(MATCH, MATCH)
         lp.ignoreInsets = true
