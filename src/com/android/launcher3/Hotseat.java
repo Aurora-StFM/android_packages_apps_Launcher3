@@ -303,6 +303,18 @@ public class Hotseat extends CellLayout implements Insettable {
             lp.gravity = Gravity.BOTTOM;
             lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
             lp.height = grid.getHotseatProfile().getBarSizePx();
+            // SomethingOS: the square grid's dock has no search bar, so no room for one above
+            // its icons (the grid's maths counts on this height)
+            if (SomethingSquareGrid.compactDock(grid)) {
+                lp.height = SomethingSquareGrid.compactDockHeight(
+                        grid.getHotseatProfile().getBarSizePx(),
+                        grid.getHotseatProfile().getQsbSpace(),
+                        grid.getHotseatProfile().getQsbVisualHeight(),
+                        grid.getHotseatProfile().isQsbInline());
+                if (mQsb != null) {
+                    mQsb.setVisibility(View.GONE);
+                }
+            }
         }
 
         Rect padding = grid.getHotseatLayoutPadding(getContext());

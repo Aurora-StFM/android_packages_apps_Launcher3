@@ -397,7 +397,11 @@ public class DeviceProfile {
         if (SomethingSquareGrid.INSTANCE.applies(inv, mDeviceProperties)) {
             mWorkspaceProfile = SomethingSquareGrid.INSTANCE.squareUp(
                     mWorkspaceProfile, mDeviceProperties,
-                    hotseatProfileInitialValues.getBarSizePx());
+                    SomethingSquareGrid.compactDockHeight(
+                            hotseatProfileInitialValues.getBarSizePx(),
+                            hotseatProfileInitialValues.getQsbSpace(),
+                            hotseatProfileInitialValues.getQsbVisualHeight(),
+                            hotseatProfileInitialValues.isQsbInline()));
         }
 
         if (mIsResponsiveGrid) {

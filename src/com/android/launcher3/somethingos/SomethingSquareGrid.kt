@@ -45,6 +45,24 @@ object SomethingSquareGrid {
             inv.numRows == ROWS
 
     /**
+     * The bottom dock's height without the room Launcher3 keeps above its icons for a search bar
+     * (the square grid's dock has none): the icons and the space below them. Used for the grid's
+     * maths and the dock's own height, in portrait.
+     */
+    @JvmStatic
+    fun compactDockHeight(
+        barSize: Int,
+        qsbSpace: Int,
+        qsbVisualHeight: Int,
+        isQsbInline: Boolean,
+    ): Int = if (isQsbInline) barSize else (barSize - qsbSpace - qsbVisualHeight).coerceAtLeast(0)
+
+    /** Whether the dock is the compact bottom row: on the square grid, in portrait. */
+    @JvmStatic
+    fun compactDock(dp: DeviceProfile): Boolean =
+        applies(dp.inv, dp.deviceProperties) && !dp.deviceProperties.isLandscape
+
+    /**
      * Whether the dock is a column on the right: on the square grid, in landscape (both ways
      * round, unlike phones, where it moves to the left when upside down). The dock's own layout,
      * Launcher's cell mapping and the model callbacks all follow this.
