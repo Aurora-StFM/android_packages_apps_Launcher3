@@ -748,6 +748,9 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
         if (somethingSearchBarAtBottom()) { // SomethingOS: also the card's bottom search bar
             alignParentTop(rvContainer, showTabs);
             alignParentTop(getSearchRecyclerView(), /* tabs= */ false);
+            // SomethingOS: on the card the lists end above the search bar
+            somethingAboveSearchBar(rvContainer);
+            somethingAboveSearchBar(getSearchRecyclerView());
         } else {
             layoutBelowSearchContainer(rvContainer, showTabs);
             layoutBelowSearchContainer(getSearchRecyclerView(), /* tabs= */ false);
@@ -877,6 +880,18 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
         return isSearchBarFloating() || (mSomethingCard && !mSomethingSearchOnTop);
     }
 
+    /** On the card, [v] ends above the search bar, so apps don't scroll under it. */
+    private void somethingAboveSearchBar(View v) {
+        if (!mSomethingCard || v == null
+                || !(v.getLayoutParams() instanceof RelativeLayout.LayoutParams)) {
+            return;
+        }
+        RelativeLayout.LayoutParams lp = (RelativeLayout.LayoutParams) v.getLayoutParams();
+        lp.addRule(RelativeLayout.ABOVE, mSearchContainer.getId());
+        lp.bottomMargin = somethingSearchBarMargin();
+        v.setLayoutParams(lp);
+    }
+
     private int somethingSearchBarMargin() {
         return Math.round(12 * getResources().getDisplayMetrics().density);
     }
@@ -963,8 +978,12 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
             boolean tabs = v == rvContainer && mUsingTabs;
             if (top) {
                 layoutBelowSearchContainer(v, tabs);
+                ((RelativeLayout.LayoutParams) v.getLayoutParams()).bottomMargin = 0;
             } else {
                 alignParentTop(v, tabs);
+                if (v != mHeader) {
+                    somethingAboveSearchBar(v);
+                }
             }
         }
         applyAdapterSideAndBottomPaddings(mActivityContext.getDeviceProfile());
@@ -1785,13 +1804,6 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
                 }
                 if (isSearchBarFloating()) {
                     bottomOffset += mSearchContainer.getHeight();
-                } else if (somethingSearchBarAtBottom()) {
-                    // SomethingOS: room for the card's search bar (not measured yet the first
-                    // time, so an estimate until it is)
-                    int barHeight = mSearchContainer.getHeight() > 0
-                            ? mSearchContainer.getHeight()
-                            : Math.round(56 * getResources().getDisplayMetrics().density);
-                    bottomOffset += barHeight + somethingSearchBarMargin();
                 }
                 mRecyclerView.setPadding(mPadding.left, mPadding.top, mPadding.right,
                         mPadding.bottom + bottomOffset);
