@@ -292,7 +292,7 @@ constructor(context: Context, attrs: AttributeSet? = null) : FrameLayout(context
     }
 
     /** The launcher passes results here first; returns true if it was ours. */
-    fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
+    fun handleActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
         if (requestCode != REQUEST_PICK && requestCode != REQUEST_CONFIGURE) return false
         val launcher = launcher ?: return true
         val id =

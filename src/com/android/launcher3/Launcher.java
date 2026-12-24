@@ -876,7 +876,7 @@ public class Launcher extends StatefulActivity<LauncherState>
             final int requestCode, final int resultCode, final Intent data) {
         // SomethingOS: results for the home screen widget area (widget picker, set-up screens)
         SomethingWidgetArea widgetArea = findViewById(R.id.somethingos_widget_area);
-        if (widgetArea != null && widgetArea.onActivityResult(requestCode, resultCode, data)) {
+        if (widgetArea != null && widgetArea.handleActivityResult(requestCode, resultCode, data)) {
             mPendingActivityRequestCode = -1;
             return;
         }
