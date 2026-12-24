@@ -16,13 +16,19 @@
 
 package com.android.launcher3.icons
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageItemInfo
 import android.content.res.Resources.NotFoundException
+import android.database.ContentObserver
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import android.util.Log
+import com.android.launcher3.InvariantDeviceProfile
 import com.android.launcher3.LauncherModel
 import com.android.launcher3.dagger.ApplicationContext
 import com.android.launcher3.dagger.LauncherAppSingleton
@@ -30,6 +36,7 @@ import com.android.launcher3.graphics.ShapeDelegate.Circle
 import com.android.launcher3.graphics.ThemeManager
 import com.android.launcher3.icons.cache.CachingLogic
 import com.android.launcher3.icons.cache.LauncherActivityCachingLogic
+import com.android.launcher3.somethingos.SomethingIconPack
 import com.android.launcher3.util.ComponentKey
 import com.android.launcher3.util.DaggerSingletonTracker
 import com.android.launcher3.util.Executors.MODEL_EXECUTOR
@@ -56,9 +63,33 @@ constructor(
     lifecycle: DaggerSingletonTracker,
 ) : LauncherIconProvider(ctx, themeManager), PluginListener<IconProcessorPlugin> {
 
+    /**
+     * SomethingOS: a new icon pack (or none). The pack is part of the system state, so cached
+     * icons become stale; the cache is cleared and the model reloaded, as for a display change.
+     */
+    private val iconPackObserver =
+        object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                MODEL_EXECUTOR.execute {
+                    SomethingIconPack.reload(mContext)
+                    updateSystemState()
+                    val idp = InvariantDeviceProfile.INSTANCE.get(mContext)
+                    iconCacheProvider.get().updateIconParams(idp.fillResIconDpi, idp.iconBitmapSize)
+                    modelProvider.get().reloadIfActive("somethingos-icon-pack")
+                }
+            }
+        }
+
     init {
         pluginManagerWrapper.addPluginListener(this, IconProcessorPlugin::class.java)
         lifecycle.addCloseable { pluginManagerWrapper.removePluginListener(this) }
+        // SomethingOS: reload icons when the icon pack changes
+        ctx.contentResolver.registerContentObserver(
+            Settings.Secure.getUriFor(SomethingIconPack.SETTING),
+            false,
+            iconPackObserver,
+        )
+        lifecycle.addCloseable { ctx.contentResolver.unregisterContentObserver(iconPackObserver) }
     }
 
     private var processor: IconProcessorPlugin? = null
@@ -76,6 +107,12 @@ constructor(
     ): Drawable? {
         fun Drawable.preprocess(resId: Int) =
             processor?.preprocessDrawable(this, resId, appInfo) ?: this
+
+        // SomethingOS: the icon pack's icon for this activity, if it has one
+        if (info !== appInfo && info.name != null) {
+            SomethingIconPack.iconFor(mContext, ComponentName(info.packageName, info.name), density)
+                ?.let { return it }
+        }
 
         try {
             val resources = mContext.packageManager.getResourcesForApplication(appInfo)

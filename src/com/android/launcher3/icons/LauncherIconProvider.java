@@ -34,6 +34,7 @@ import java.util.Collections;
 import java.util.Map;
 
 import javax.inject.Inject;
+import com.android.launcher3.somethingos.SomethingIconPack;
 
 /**
  * Extension of {@link IconProvider} with support for overriding theme icons
@@ -72,6 +73,9 @@ public class LauncherIconProvider extends IconProvider {
         mSystemState = mSystemState.withTheme(
                 mThemeManager.getIconState().getThemeCode(),
                 mThemeManager.getIconState().isCircle());
+        // SomethingOS: icons cached with another icon pack are stale
+        mSystemState = mSystemState.withAdditionalValues(
+                "somethingos-icon-pack:" + SomethingIconPack.currentPackage(mContext));
     }
 
     private Map<String, ThemeData> getThemedIconMap() {
