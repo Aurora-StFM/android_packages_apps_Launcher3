@@ -1606,8 +1606,11 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
         final float topWithScale = topNoScale + verticalScaleOffset;
         final float leftWithScale = left + horizontalScaleOffset;
         final float rightWithScale = right - horizontalScaleOffset;
-        // SomethingOS: the card stops at its own bottom
-        final float bottomWithOffset = panel.getBottom() + (mSomethingCard ? 0 : bottomOffsetPx);
+        // SomethingOS: the card stops at its own bottom, which moves (and scales) with it, as its
+        // top does; the stock sheet runs to the bottom of the screen
+        final float bottomWithOffset = mSomethingCard
+                ? topWithScale + panel.getHeight() * scale
+                : panel.getBottom() + bottomOffsetPx;
         // Draw full background panel if presenting on a sheet.
         int backgroundColor = getBackgroundColor();
         float backgroundAlpha = Color.alpha(backgroundColor) / 255.0f;

@@ -4,6 +4,6 @@
      SPDX-License-Identifier: Apache-2.0
 -->
 <resources>
-    <!-- Home screen widget area (tablets): long-press a widget -->
-    <string name="somethingos_remove_widget">Remove this widget from the widget area?</string>
+    <!-- Home screen widget area (tablets), editing a widget: opens the widget's set-up screen -->
+    <string name="somethingos_widget_settings">Settings</string>
 </resources>

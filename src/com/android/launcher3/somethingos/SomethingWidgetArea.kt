@@ -5,7 +5,6 @@
 
 package com.android.launcher3.somethingos
 
-import android.app.AlertDialog
 import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetHostView
 import android.appwidget.AppWidgetManager
@@ -18,7 +17,9 @@ import android.util.Log
 import android.util.SizeF
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.HapticFeedbackConstants
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import com.android.launcher3.CheckLongPressHelper
@@ -31,8 +32,9 @@ import com.android.launcher3.R
  * in the vendor repo): 10 cells the size of the grid's, 5 x 2 above the grid in portrait and
  * 2 x 5 to its left in landscape, the same on every home screen page, for any app's widgets.
  *
- * - Long-press the empty area to add a widget (Android's widget picker); long-press a widget
- *   to remove it.
+ * - Long-press the empty area to add a widget (Android's widget picker). Long-press a widget
+ *   and drag to move it; let go without moving to edit it ([SomethingAreaEditFrame]: resize
+ *   handles, Remove, Settings), like widgets on the home grid.
  * - Widgets are saved in portrait cells (column 0-4, row 0-1); landscape swaps rows and
  *   columns, so a 2 x 1 widget becomes 1 x 2 there and the arrangement is kept.
  * - It has its own widget host ([HOST_ID]): the launcher deletes widget ids its own host has
@@ -222,19 +224,28 @@ constructor(context: Context, attrs: AttributeSet? = null) : FrameLayout(context
                 Log.w(TAG, "Couldn't show widget ${item.id}", e)
                 return null
             }
-        val container = WidgetContainer(context, view) { confirmRemove(item.id) }
+        val container = WidgetContainer(context, view, item.id, this)
         container.tag = item.id
         addView(container)
         return container
     }
 
-    /** A widget with long-press to remove; taps still reach the widget. */
+    /**
+     * A widget; taps still reach it. Long-press lifts it: drag to move it, or let go without
+     * moving to edit it.
+     */
     private class WidgetContainer(
         context: Context,
         val hostView: AppWidgetHostView?,
-        onLongPress: () -> Unit,
+        private val id: Int,
+        private val area: SomethingWidgetArea,
     ) : FrameLayout(context) {
-        private val helper = CheckLongPressHelper(this) { onLongPress(); true }
+        private val helper = CheckLongPressHelper(this) { lift(); true }
+        private val slop = ViewConfiguration.get(context).scaledTouchSlop
+        private var downX = 0f
+        private var downY = 0f
+        private var lifted = false
+        private var moving = false
 
         init {
             hostView?.let {
@@ -242,13 +253,50 @@ constructor(context: Context, attrs: AttributeSet? = null) : FrameLayout(context
             }
         }
 
+        private fun lift() {
+            lifted = true
+            moving = false
+            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            // Keep the home screen's swipes (all apps, pages) from taking the drag
+            parent?.requestDisallowInterceptTouchEvent(true)
+            animate().scaleX(LIFT).scaleY(LIFT).setDuration(150).start()
+            bringToFront()
+        }
+
         override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+            if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+                downX = ev.rawX
+                downY = ev.rawY
+                lifted = false
+            }
             helper.onTouchEvent(ev)
             return helper.hasPerformedLongPress()
         }
 
         override fun onTouchEvent(ev: MotionEvent): Boolean {
             helper.onTouchEvent(ev)
+            if (!lifted) return true
+            val dx = ev.rawX - downX
+            val dy = ev.rawY - downY
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_MOVE -> {
+                    if (!moving && Math.hypot(dx.toDouble(), dy.toDouble()) > slop) moving = true
+                    if (moving) {
+                        translationX = dx
+                        translationY = dy
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    lifted = false
+                    animate().scaleX(1f).scaleY(1f).setDuration(150).start()
+                    if (moving) {
+                        moving = false
+                        area.drop(id, this)
+                    } else if (ev.actionMasked == MotionEvent.ACTION_UP) {
+                        area.edit(id)
+                    }
+                }
+            }
             return true
         }
     }
@@ -283,6 +331,8 @@ constructor(context: Context, attrs: AttributeSet? = null) : FrameLayout(context
 
     /** The launcher passes results here first; returns true if it was ours. */
     fun handleActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
+        // A changed set-up: the widget updates itself
+        if (requestCode == REQUEST_RECONFIGURE) return true
         if (requestCode != REQUEST_PICK && requestCode != REQUEST_CONFIGURE) return false
         val launcher = launcher ?: return true
         val id =
@@ -333,21 +383,121 @@ constructor(context: Context, attrs: AttributeSet? = null) : FrameLayout(context
     private fun overlaps(item: Item, x: Int, y: Int, w: Int, h: Int) =
         x < item.x + item.w && item.x < x + w && y < item.y + item.h && item.y < y + h
 
-    private fun confirmRemove(id: Int) {
-        AlertDialog.Builder(context)
-            .setMessage(R.string.somethingos_remove_widget)
-            .setPositiveButton(R.string.remove_drop_target_label) { _, _ ->
-                items = items.filter { it.id != id }
-                save()
-                try {
-                    host.deleteAppWidgetId(id)
-                } catch (e: RuntimeException) {
-                    // Already gone
-                }
-                place()
+    // ---- Editing ----------------------------------------------------------------------------
+
+    /** Cells across and down in this orientation. */
+    private val orientedColumns
+        get() = if (landscape) SomethingSquareGrid.AREA_CELLS else SomethingSquareGrid.COLUMNS
+    private val orientedRows
+        get() = if (landscape) SomethingSquareGrid.COLUMNS else SomethingSquareGrid.AREA_CELLS
+
+    /** [item]'s cells in this orientation, as left, top, right, bottom. */
+    private fun oriented(item: Item): Rect =
+        if (landscape) Rect(item.y, item.x, item.y + item.h, item.x + item.w)
+        else Rect(item.x, item.y, item.x + item.w, item.y + item.h)
+
+    /** Cells in this orientation back to a portrait item. */
+    private fun portrait(id: Int, c: Rect): Item =
+        if (landscape) Item(id, c.top, c.left, c.height(), c.width())
+        else Item(id, c.left, c.top, c.width(), c.height())
+
+    /** Whether [c] (this orientation) is inside the area and clear of other widgets. */
+    private fun isFree(id: Int, c: Rect): Boolean {
+        if (c.left < 0 || c.top < 0 || c.right > orientedColumns || c.bottom > orientedRows) return false
+        val wanted = portrait(id, c)
+        return items.none { it.id != id && overlaps(it, wanted.x, wanted.y, wanted.w, wanted.h) }
+    }
+
+    private fun update(id: Int, c: Rect) {
+        items = items.map { if (it.id == id) portrait(id, c) else it }
+        save()
+        layoutWidgets()
+    }
+
+    /** A dragged widget let go: to the nearest cells it fits in, or back where it was. */
+    private fun drop(id: Int, view: View) {
+        val item = items.firstOrNull { it.id == id }
+        val pitch = side + gap
+        if (item == null || pitch <= 0) {
+            view.animate().translationX(0f).translationY(0f).setDuration(150).start()
+            return
+        }
+        val now = oriented(item)
+        val lp = view.layoutParams as FrameLayout.LayoutParams
+        val left = ((lp.leftMargin + view.translationX) / pitch).let { Math.round(it) }
+            .coerceIn(0, orientedColumns - now.width())
+        val top = ((lp.topMargin + view.translationY) / pitch).let { Math.round(it) }
+            .coerceIn(0, orientedRows - now.height())
+        val target = Rect(left, top, left + now.width(), top + now.height())
+        if (target != now && isFree(id, target)) {
+            // Keep it where the finger left it, then slide into its new cells
+            val oldLeft = lp.leftMargin + view.translationX
+            val oldTop = lp.topMargin + view.translationY
+            update(id, target)
+            val newLp = view.layoutParams as FrameLayout.LayoutParams
+            view.translationX = oldLeft - newLp.leftMargin
+            view.translationY = oldTop - newLp.topMargin
+        }
+        view.animate().translationX(0f).translationY(0f).setDuration(150).start()
+    }
+
+    /** Opens the editor on a widget: resize handles, Remove and Settings. */
+    private fun edit(id: Int) {
+        val launcher = launcher ?: return
+        val item = items.firstOrNull { it.id == id } ?: return
+        val info =
+            try {
+                manager?.getAppWidgetInfo(id)
+            } catch (e: RuntimeException) {
+                null
             }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+        val pitch = side + gap
+        // The widget's smallest size, in cells (its minimum resize size, in pixels)
+        fun minCells(px: Int) = if (px <= 0) 1 else ((px + gap + pitch - 1) / pitch).coerceAtLeast(1)
+        val minW = minCells(info?.minResizeWidth ?: 0)
+        val minH = minCells(info?.minResizeHeight ?: 0)
+        val mode = info?.resizeMode ?: 0
+        val now = oriented(item)
+        SomethingAreaEditFrame(
+                context,
+                launcher,
+                SomethingAreaEditFrame.Point2(left, top),
+                pitch,
+                side,
+                gap,
+                orientedColumns,
+                orientedRows,
+                now,
+                SomethingAreaEditFrame.Point2(minW.coerceAtMost(now.width()), minH.coerceAtMost(now.height())),
+                resizeX = (mode and android.appwidget.AppWidgetProviderInfo.RESIZE_HORIZONTAL) != 0,
+                resizeY = (mode and android.appwidget.AppWidgetProviderInfo.RESIZE_VERTICAL) != 0,
+                isFree = { c -> isFree(id, c) },
+                onResize = { c -> update(id, c) },
+                onRemove = { remove(id) },
+                onSettings = if (info?.configure != null) ({ reconfigure(id) }) else null,
+            )
+            .open()
+    }
+
+    private fun remove(id: Int) {
+        items = items.filter { it.id != id }
+        save()
+        try {
+            host.deleteAppWidgetId(id)
+        } catch (e: RuntimeException) {
+            // Already gone
+        }
+        place()
+    }
+
+    /** The widget's set-up screen again. */
+    private fun reconfigure(id: Int) {
+        val launcher = launcher ?: return
+        try {
+            host.startAppWidgetConfigureActivityForResult(launcher, id, 0, REQUEST_RECONFIGURE, null)
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "Couldn't open the widget's set-up screen", e)
+        }
     }
 
     // ---- Storage -----------------------------------------------------------------------------
@@ -373,5 +523,8 @@ constructor(context: Context, attrs: AttributeSet? = null) : FrameLayout(context
         private const val HOST_ID = 0x534F48
         const val REQUEST_PICK = 0x5301
         const val REQUEST_CONFIGURE = 0x5302
+        const val REQUEST_RECONFIGURE = 0x5303
+        /** How much a long-pressed widget grows. */
+        private const val LIFT = 1.04f
     }
 }
