@@ -67,6 +67,15 @@ private constructor(
             prefs.put(THEME_ID, oldValue.toString())
             currentValue = oldValue
         }
+        // SomethingOS: themed (monochrome) icons by default, as on NothingOS. Only once, so
+        // turning them off in Wallpaper & style sticks.
+        if (!prefs.get(SOMETHING_MONO_DEFAULT_APPLIED)) {
+            if (currentValue == null) {
+                prefs.put(THEME_ID, MONO_THEME_VALUE.toString())
+                currentValue = MONO_THEME_VALUE
+            }
+            prefs.put(SOMETHING_MONO_DEFAULT_APPLIED, true)
+        }
         // Delete old keys from preference, after the one-time migration is complete
         if (oldValue != null)
             prefs.remove(*(legacyThemeKeys.values + LEGACY_MONO_THEME_ICON).toTypedArray())
@@ -102,6 +111,10 @@ private constructor(
         private val THEME_ID = backedUpItem(KEY_ICON_THEME, "")
 
         @VisibleForTesting val LEGACY_MONO_THEME_ICON = backedUpItem("themed_icons", false)
+
+        /** SomethingOS: whether the themed-icons default has been applied (once). */
+        private val SOMETHING_MONO_DEFAULT_APPLIED =
+            backedUpItem("somethingos_mono_default_applied", false)
 
         @VisibleForTesting
         fun parsePrefValue(value: String): ThemeValue? {

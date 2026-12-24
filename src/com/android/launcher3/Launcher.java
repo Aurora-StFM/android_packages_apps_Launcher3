@@ -249,6 +249,7 @@ import com.android.launcher3.widget.WidgetVisibilityTracker;
 import com.android.launcher3.widget.custom.CustomWidgetManager;
 import com.android.launcher3.widget.picker.model.WidgetPickerDataProvider;
 import com.android.launcher3.widget.util.WidgetSizeHandler;
+import com.android.launcher3.somethingos.SomethingWidgetArea;
 import com.android.systemui.plugins.shared.LauncherOverlayManager;
 import com.android.systemui.plugins.shared.LauncherOverlayManager.LauncherOverlayTouchProxy;
 
@@ -873,6 +874,12 @@ public class Launcher extends StatefulActivity<LauncherState>
     @Override
     public void onActivityResult(
             final int requestCode, final int resultCode, final Intent data) {
+        // SomethingOS: results for the home screen widget area (widget picker, set-up screens)
+        SomethingWidgetArea widgetArea = findViewById(R.id.somethingos_widget_area);
+        if (widgetArea != null && widgetArea.onActivityResult(requestCode, resultCode, data)) {
+            mPendingActivityRequestCode = -1;
+            return;
+        }
         mPendingActivityRequestCode = -1;
         handleActivityResult(requestCode, resultCode, data);
     }

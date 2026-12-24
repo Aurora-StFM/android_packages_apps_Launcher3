@@ -56,6 +56,7 @@ import com.android.launcher3.deviceprofile.SysuiProfile;
 import com.android.launcher3.deviceprofile.TaskbarConfiguration;
 import com.android.launcher3.deviceprofile.TaskbarProfile;
 import com.android.launcher3.deviceprofile.WorkspaceProfile;
+import com.android.launcher3.somethingos.SomethingSquareGrid;
 import com.android.launcher3.display.DisplayController;
 import com.android.launcher3.display.LauncherDisplayInfo;
 import com.android.launcher3.model.data.ItemInfo;
@@ -392,6 +393,11 @@ public class DeviceProfile {
                 /*isSeascape*/ isSeascape(),
                 /*hotseatProfile*/ hotseatProfileInitialValues
         );
+        // SomethingOS: the square 5 x 5 grid on tablets (cells made square, grid centred)
+        if (SomethingSquareGrid.INSTANCE.applies(inv, mDeviceProperties)) {
+            mWorkspaceProfile = SomethingSquareGrid.INSTANCE.squareUp(
+                    mWorkspaceProfile, mDeviceProperties);
+        }
 
         if (mIsResponsiveGrid) {
             mAllAppsProfile = AllAppsProfile.Factory.createAllAppsWithResponsive(

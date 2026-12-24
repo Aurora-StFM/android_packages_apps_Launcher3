@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     SPDX-FileCopyrightText: 2026 The SomethingOS Project
+     SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- Home screen widget area (tablets): long-press a widget -->
+    <string name="somethingos_remove_widget">Remove this widget from the widget area?</string>
+</resources>

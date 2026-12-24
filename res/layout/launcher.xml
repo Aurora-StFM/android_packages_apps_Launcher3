@@ -50,6 +50,14 @@
             android:id="@+id/hotseat"
             layout="@layout/hotseat" />
 
+        <!-- SomethingOS: the widget area beside the square home grid on tablets; placed in
+             code, gone with other grids -->
+        <com.android.launcher3.somethingos.SomethingWidgetArea
+            android:id="@+id/somethingos_widget_area"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:visibility="gone" />
+
         <!-- Keep these behind the workspace so that they are not visible when
          we go into AllApps -->
 
