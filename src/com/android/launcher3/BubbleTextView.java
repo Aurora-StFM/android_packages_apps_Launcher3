@@ -128,6 +128,7 @@ import com.android.launcher3.views.OptionsPopupView;
 import java.text.NumberFormat;
 import java.util.HashMap;
 import java.util.Locale;
+import com.android.launcher3.somethingos.SomethingDrawerIcons;
 
 /**
  * TextView that draws a bubble behind the text. We cannot use a LineBackgroundSpan
@@ -646,8 +647,9 @@ public class BubbleTextView extends TextView implements ItemInfoUpdateReceiver,
     }
 
     private void setStandardIcon(ItemInfoWithIcon info) {
-        FastBitmapDrawable iconDrawable =
-                info.newIcon(getContext(), getIconCreationFlagsForInfo(info));
+        // SomethingOS: drawer views keep the app's own icon with "Apply icons to Home screen only"
+        FastBitmapDrawable iconDrawable = SomethingDrawerIcons.newIcon(
+                this, info, mDisplay, getIconCreationFlagsForInfo(info));
         if (mIsShowingMinimalPopup) {
             iconDrawable.setAnimationEnabled(false);
         }

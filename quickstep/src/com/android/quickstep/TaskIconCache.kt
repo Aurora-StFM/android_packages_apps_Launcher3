@@ -53,6 +53,8 @@ import java.util.concurrent.Executor
 import java.util.concurrent.Executors.newSingleThreadExecutor
 import javax.inject.Inject
 import kotlinx.coroutines.withContext
+import com.android.launcher3.somethingos.SomethingDrawerIcons
+import com.android.launcher3.somethingos.SomethingIconPack
 
 /** Manages the caching of task icons and related data. */
 class TaskIconCache
@@ -277,7 +279,11 @@ constructor(
         val request = ic.getIconLoadRequest(appInfo, appInfoCachingLogic)
         return ic.iconFactory.use {
             it.createBadgedIconBitmap(
-                request.getIcon(activityInfo),
+                // SomethingOS: recents keeps the app's own icon with "Apply icons to Home screen
+                // only"
+                SomethingIconPack.withoutPack(SomethingDrawerIcons.homeOnly(context)) {
+                    request.getIcon(activityInfo)
+                },
                 IconOptions()
                     .setUser(userInfo)
                     .setInstantApp(appInfo.isInstantApp)

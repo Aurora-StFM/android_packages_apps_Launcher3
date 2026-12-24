@@ -70,9 +70,32 @@ object SomethingIconPack {
         loadedFor = pkg
     }
 
+    /** Set while loading icons that shouldn't use the pack (recents with home screen only). */
+    private val suppressed = ThreadLocal<Boolean>()
+
+    /** Runs [block] with the pack switched off for this thread when [skip] is true. */
+    @JvmStatic
+    fun <T> withoutPack(skip: Boolean, block: () -> T): T {
+        if (!skip) return block()
+        suppressed.set(true)
+        try {
+            return block()
+        } finally {
+            suppressed.remove()
+        }
+    }
+
+    /** Whether the chosen pack has an icon for [component]. */
+    @JvmStatic
+    fun hasIcon(context: Context, component: ComponentName): Boolean {
+        if (loadedFor == null) reload(context)
+        return pack?.icons?.containsKey(component.flattenToString()) == true
+    }
+
     /** The pack's icon for [component], or null to use the app's own. */
     @JvmStatic
     fun iconFor(context: Context, component: ComponentName, density: Int): Drawable? {
+        if (suppressed.get() == true) return null
         if (loadedFor == null) reload(context)
         val p = pack ?: return null
         val name = p.icons[component.flattenToString()] ?: return null

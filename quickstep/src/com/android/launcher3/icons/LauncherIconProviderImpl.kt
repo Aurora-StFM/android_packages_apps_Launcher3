@@ -46,6 +46,7 @@ import com.android.systemui.plugins.PluginLifecycleManager
 import com.android.systemui.plugins.PluginListener
 import javax.inject.Inject
 import javax.inject.Provider
+import com.android.launcher3.somethingos.SomethingDrawerIcons
 
 /** Extension of LauncherIconProvider with system APIs and plugin support */
 private const val TAG = "LauncherIconProviderImpl"
@@ -72,6 +73,7 @@ constructor(
             override fun onChange(selfChange: Boolean) {
                 MODEL_EXECUTOR.execute {
                     SomethingIconPack.reload(mContext)
+                    SomethingDrawerIcons.clear()
                     updateSystemState()
                     val idp = InvariantDeviceProfile.INSTANCE.get(mContext)
                     iconCacheProvider.get().updateIconParams(idp.fillResIconDpi, idp.iconBitmapSize)
@@ -86,6 +88,11 @@ constructor(
         // SomethingOS: reload icons when the icon pack changes
         ctx.contentResolver.registerContentObserver(
             Settings.Secure.getUriFor(SomethingIconPack.SETTING),
+            false,
+            iconPackObserver,
+        )
+        ctx.contentResolver.registerContentObserver(
+            Settings.Secure.getUriFor(SomethingDrawerIcons.HOME_ONLY_SETTING),
             false,
             iconPackObserver,
         )
