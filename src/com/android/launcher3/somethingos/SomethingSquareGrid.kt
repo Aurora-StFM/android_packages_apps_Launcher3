@@ -40,49 +40,74 @@ object SomethingSquareGrid {
             inv.numColumns == COLUMNS &&
             inv.numRows == ROWS
 
-    /** [profile] with its padding grown so the cells are square, and the grid centred. */
+    /**
+     * [profile] with its padding changed so the cells are square, the same size in both
+     * orientations, and the grid centred.
+     *
+     * Launcher3's tablet side margins aren't kept (in portrait they're wide, which made the cells
+     * smaller than in landscape): the block of grid and widget area is centred across the width
+     * with at least one gap at each side. Above and below, Launcher3's padding is kept, as it
+     * leaves room for the status bar and the dock.
+     */
     fun squareUp(profile: WorkspaceProfile, properties: DeviceProperties): WorkspaceProfile {
         val gap = max(profile.cellLayoutBorderSpacePx.x, profile.cellLayoutBorderSpacePx.y)
         val padding = profile.workspacePadding
         val cellPadding = profile.cellLayoutPaddingPx
-        val availableWidth =
-            properties.availableWidthPx - padding.left - padding.right - cellPadding.left -
-                cellPadding.right
-        val availableHeight =
-            properties.availableHeightPx - padding.top - padding.bottom - cellPadding.top -
-                cellPadding.bottom
+        val landscape = properties.isLandscape
+
+        // Width: everything but the insets (availableWidthPx), less a gap at each side
+        val horizontalUsed = cellPadding.left + cellPadding.right + 2 * gap
+        val availableWidth = properties.availableWidthPx - horizontalUsed
+        // Height: Launcher3's top and bottom padding (status bar, dock) are kept
+        val verticalUsed =
+            properties.heightPx - properties.availableHeightPx + padding.top + padding.bottom +
+                cellPadding.top + cellPadding.bottom
+        val availableHeight = properties.heightPx - verticalUsed
         if (availableWidth <= 0 || availableHeight <= 0) return profile
 
-        val landscape = properties.isLandscape
-        // Sizes in cells and gaps: the grid is 5 cells and 4 gaps each way; the widget area adds
-        // 2 cells, 1 gap inside it and AREA_GAP gaps before the grid, on one side
+        // The same side in both orientations: the smaller of what fits now and what fits when
+        // rotated (estimated by swapping the screen's sides; the space used above and below is
+        // about the same either way, the status bar and the dock)
+        val rotatedWidth =
+            properties.heightPx - (properties.widthPx - properties.availableWidthPx) - horizontalUsed
+        val rotatedHeight = properties.widthPx - verticalUsed
+        val side =
+            min(
+                fit(availableWidth, availableHeight, gap, landscape),
+                fit(rotatedWidth, rotatedHeight, gap, !landscape),
+            )
+        if (side <= 0) return profile
+
+        val gridSize = COLUMNS * side + (COLUMNS - 1) * gap
+        val area = AREA_CELLS * side + (AREA_CELLS - 1 + AREA_GAP) * gap
+        val blockWidth = gridSize + if (landscape) area else 0
+        val blockHeight = gridSize + if (landscape) 0 else area
+        val spareX = availableWidth - blockWidth
+        val spareY = availableHeight - blockHeight
+        // Centred; the grid sits at the end of the block, the widget area before it
+        val left = gap + spareX / 2 + if (landscape) area else 0
+        val right = gap + (spareX - spareX / 2)
+        val newPadding =
+            Rect(
+                left,
+                padding.top + spareY / 2 + if (landscape) 0 else area,
+                right,
+                padding.bottom + (spareY - spareY / 2),
+            )
+        return profile.copy(workspacePadding = newPadding, cellSize = Point(side, side))
+    }
+
+    /** The biggest square cell for the grid and widget area in [width] x [height]. */
+    private fun fit(width: Int, height: Int, gap: Int, landscape: Boolean): Int {
+        if (width <= 0 || height <= 0) return 0
+        // The grid is 5 cells and 4 gaps each way; the widget area adds 2 cells, 1 gap inside
+        // it and AREA_GAP gaps before the grid, on one side
         val extraCells = AREA_CELLS
         val extraGaps = (AREA_CELLS - 1) + AREA_GAP
         val widthCells = COLUMNS + if (landscape) extraCells else 0
         val widthGaps = (COLUMNS - 1) + if (landscape) extraGaps else 0
         val heightCells = ROWS + if (landscape) 0 else extraCells
         val heightGaps = (ROWS - 1) + if (landscape) 0 else extraGaps
-        val side =
-            min(
-                (availableWidth - widthGaps * gap) / widthCells,
-                (availableHeight - heightGaps * gap) / heightCells,
-            )
-        if (side <= 0) return profile
-
-        val gridSize = COLUMNS * side + (COLUMNS - 1) * gap
-        val area = extraCells * side + extraGaps * gap
-        val blockWidth = gridSize + if (landscape) area else 0
-        val blockHeight = gridSize + if (landscape) 0 else area
-        val spareX = availableWidth - blockWidth
-        val spareY = availableHeight - blockHeight
-        // The grid sits at the end of the block, the widget area before it
-        val newPadding =
-            Rect(
-                padding.left + spareX / 2 + if (landscape) area else 0,
-                padding.top + spareY / 2 + if (landscape) 0 else area,
-                padding.right + (spareX - spareX / 2),
-                padding.bottom + (spareY - spareY / 2),
-            )
-        return profile.copy(workspacePadding = newPadding, cellSize = Point(side, side))
+        return min((width - widthGaps * gap) / widthCells, (height - heightGaps * gap) / heightCells)
     }
 }
