@@ -58,6 +58,8 @@ import com.android.launcher3.somethingos.SomethingSquareGrid;
 import java.io.PrintWriter;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
+import android.graphics.Point;
+import com.android.launcher3.somethingos.SomethingDockBackground;
 
 /**
  * View class that represents the bottom row of the home screen.
@@ -271,8 +273,9 @@ public class Hotseat extends CellLayout implements Insettable {
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) getLayoutParams();
         DeviceProfile grid = mActivity.getDeviceProfile();
 
-        // SomethingOS: the square grid's dock is a column right of the grid in landscape
-        if (SomethingSquareGrid.verticalDock(grid)) {
+        // SomethingOS: the square grid's dock is a box beside the grid (under it in portrait,
+        // a column right of it in landscape)
+        if (SomethingSquareGrid.boxedDock(grid)) {
             if (mQsb != null) {
                 mQsb.setVisibility(View.GONE);
             }
@@ -281,8 +284,9 @@ public class Hotseat extends CellLayout implements Insettable {
             InsettableFrameLayout.dispatchInsets(this, insets);
             return;
         }
-        // SomethingOS: clear the dock column's position (back from landscape)
+        // SomethingOS: clear the dock box's position and background (another grid)
         lp.leftMargin = lp.topMargin = lp.rightMargin = lp.bottomMargin = 0;
+        setBackground(null);
 
         if (grid.isVerticalBarLayout()) {
             if (mQsb != null) {
@@ -303,18 +307,6 @@ public class Hotseat extends CellLayout implements Insettable {
             lp.gravity = Gravity.BOTTOM;
             lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
             lp.height = grid.getHotseatProfile().getBarSizePx();
-            // SomethingOS: the square grid's dock has no search bar, so no room for one above
-            // its icons (the grid's maths counts on this height)
-            if (SomethingSquareGrid.compactDock(grid)) {
-                lp.height = SomethingSquareGrid.compactDockHeight(
-                        grid.getHotseatProfile().getBarSizePx(),
-                        grid.getHotseatProfile().getQsbSpace(),
-                        grid.getHotseatProfile().getQsbVisualHeight(),
-                        grid.getHotseatProfile().isQsbInline());
-                if (mQsb != null) {
-                    mQsb.setVisibility(View.GONE);
-                }
-            }
         }
 
         Rect padding = grid.getHotseatLayoutPadding(getContext());
@@ -331,23 +323,30 @@ public class Hotseat extends CellLayout implements Insettable {
     }
 
     /**
-     * SomethingOS: in landscape on the square grid, the dock is a column one cell wide, AREA_GAP
-     * gaps right of the grid and as tall as it; its icons are spread down it, the first at the
-     * bottom (getCellYFromOrder).
+     * SomethingOS: on the square grid the dock is a box one cell deep and as long as the grid,
+     * AREA_GAP gaps from it, as the widget area is on the other side (docs/design/home-screen.md):
+     * under the grid in portrait, a column right of it in landscape, with the first icon at the
+     * bottom (getCellYFromOrder). It has a rounded background, and no gap between its cells, so
+     * each icon gets an equal slot and sits centred in it.
      */
     private void somethingPlaceDock() {
         DeviceProfile dp = mActivity.getDeviceProfile();
-        if (!SomethingSquareGrid.verticalDock(dp)) return;
+        if (!SomethingSquareGrid.boxedDock(dp)) return;
         Rect grid = SomethingDrawerCard.gridInDragLayer(mActivity);
+        // Wallpaper & style's preview has no Launcher: the grid comes from its page
+        if (grid == null && mWorkspace == null) grid = somethingPreviewGrid(dp);
         if (grid == null) return;
         int side = dp.getWorkspaceProfile().getCellSize().x;
         int gap = Math.max(dp.getWorkspaceProfile().getCellLayoutBorderSpacePx().x,
                 dp.getWorkspaceProfile().getCellLayoutBorderSpacePx().y);
+        int depth = SomethingSquareGrid.DOCK_CELLS * side;
+        int toGrid = SomethingSquareGrid.AREA_GAP * gap;
+        boolean column = SomethingSquareGrid.verticalDock(dp);
+        int width = column ? depth : grid.width();
+        int height = column ? grid.height() : depth;
+        int left = column ? grid.right + toGrid : grid.left;
+        int top = column ? grid.top : grid.bottom + toGrid;
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) getLayoutParams();
-        int width = SomethingSquareGrid.DOCK_CELLS * side;
-        int height = grid.height();
-        int left = grid.right + SomethingSquareGrid.AREA_GAP * gap;
-        int top = grid.top;
         if (lp.gravity != (Gravity.TOP | Gravity.LEFT) || lp.width != width
                 || lp.height != height || lp.leftMargin != left || lp.topMargin != top) {
             lp.gravity = Gravity.TOP | Gravity.LEFT;
@@ -359,6 +358,59 @@ public class Hotseat extends CellLayout implements Insettable {
             lp.bottomMargin = 0;
             setLayoutParams(lp);
         }
+        somethingDockSpacing();
+        if (!(getBackground() instanceof SomethingDockBackground)) {
+            setBackground(new SomethingDockBackground(getContext()));
+        }
+    }
+
+    /** SomethingOS: the preview's listener on its page, so the dock follows the page's layout. */
+    private boolean mSomethingPreviewListening;
+
+    /**
+     * SomethingOS: the grid's cells in the parent, in Wallpaper & style's home screen preview
+     * (LauncherPreviewRenderer), from its first page (R.id.workspace), as
+     * SomethingWidgetArea.addPreview does. Null until the page is laid out.
+     */
+    private Rect somethingPreviewGrid(DeviceProfile dp) {
+        if (!(getParent() instanceof View)) return null;
+        View parent = (View) getParent();
+        View page = parent.findViewById(R.id.workspace);
+        if (page == null) return null;
+        if (!mSomethingPreviewListening) {
+            mSomethingPreviewListening = true;
+            page.addOnLayoutChangeListener(
+                    (v, l, t, r, b, ol, ot, or, ob) -> post(this::somethingPlaceDock));
+        }
+        if (page.getHeight() <= 0) return null;
+        int left = page.getPaddingLeft();
+        int top = page.getPaddingTop();
+        for (View v = page; v != null && v != parent;
+                v = v.getParent() instanceof View ? (View) v.getParent() : null) {
+            left += v.getLeft();
+            top += v.getTop();
+        }
+        int side = dp.getWorkspaceProfile().getCellSize().x;
+        int gap = Math.max(dp.getWorkspaceProfile().getCellLayoutBorderSpacePx().x,
+                dp.getWorkspaceProfile().getCellLayoutBorderSpacePx().y);
+        int size = SomethingSquareGrid.COLUMNS * side + (SomethingSquareGrid.COLUMNS - 1) * gap;
+        return new Rect(left, top, left + size, top + size);
+    }
+
+    /** SomethingOS: no gap between the dock box's cells (equal slots, icons centred). */
+    private void somethingDockSpacing() {
+        if (!SomethingSquareGrid.boxedDock(mActivity.getDeviceProfile())) return;
+        if (mBorderSpace.x != 0 || mBorderSpace.y != 0) {
+            mBorderSpace = new Point(0, 0);
+            requestLayout();
+        }
+    }
+
+    @Override
+    public void resetCellSize(DeviceProfile deviceProfile) {
+        super.resetCellSize(deviceProfile);
+        // SomethingOS: keep the dock box's spacing (resetting sets the hotseat's own)
+        somethingDockSpacing();
     }
 
     @Override
