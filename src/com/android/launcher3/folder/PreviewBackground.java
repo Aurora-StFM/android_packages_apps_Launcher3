@@ -43,6 +43,7 @@ import android.view.animation.Interpolator;
 
 import androidx.annotation.VisibleForTesting;
 
+import com.android.launcher3.somethingos.SomethingStyle;
 import com.android.launcher3.CellLayout;
 import com.android.launcher3.DeviceProfile;
 import com.android.launcher3.Flags;
@@ -243,7 +244,8 @@ public class PreviewBackground extends DelegatedCellDrawing {
     }
 
     public int getBgColor() {
-        return mBgColor;
+        // SomethingOS: folders take the SomethingOS style's surface colour
+        return SomethingStyle.surfaceColour(mContext);
     }
 
     public void drawBackground(Canvas canvas) {

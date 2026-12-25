@@ -58,8 +58,10 @@ import com.android.launcher3.somethingos.SomethingSquareGrid;
 import java.io.PrintWriter;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
+import android.graphics.Canvas;
 import android.graphics.Point;
 import com.android.launcher3.somethingos.SomethingDockBackground;
+import com.android.launcher3.somethingos.SomethingFrost;
 
 /**
  * View class that represents the bottom row of the home screen.
@@ -362,6 +364,30 @@ public class Hotseat extends CellLayout implements Insettable {
         if (!(getBackground() instanceof SomethingDockBackground)) {
             setBackground(new SomethingDockBackground(getContext()));
         }
+    }
+
+    /** SomethingOS: the wallpaper blur behind the dock box in Translucent. */
+    private SomethingFrost mSomethingFrost;
+
+    @Override
+    public void draw(Canvas canvas) {
+        // SomethingOS: blur under the dock box's see-through background (Translucent)
+        if (getBackground() instanceof SomethingDockBackground dockBackground) {
+            if (mSomethingFrost == null) mSomethingFrost = SomethingFrost.create(this);
+            if (mSomethingFrost != null) {
+                mSomethingFrost.draw(canvas, 0, 0, getWidth(), getHeight(),
+                        dockBackground.getCornerRadius());
+            }
+        }
+        super.draw(canvas);
+    }
+
+    /** SomethingOS: the dock box's colour after a style change. */
+    public void somethingStyleChanged() {
+        if (getBackground() instanceof SomethingDockBackground dockBackground) {
+            dockBackground.refresh();
+        }
+        invalidate();
     }
 
     /** SomethingOS: the preview's listener on its page, so the dock follows the page's layout. */

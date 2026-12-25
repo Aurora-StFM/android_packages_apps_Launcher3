@@ -43,6 +43,7 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Insets;
 import android.graphics.Rect;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -74,6 +75,7 @@ import androidx.annotation.Nullable;
 import androidx.annotation.VisibleForTesting;
 import androidx.core.content.res.ResourcesCompat;
 
+import com.android.launcher3.somethingos.SomethingFrost;
 import com.android.launcher3.AbstractFloatingView;
 import com.android.launcher3.Alarm;
 import com.android.launcher3.BoxSelectionHelper;
@@ -1902,6 +1904,21 @@ public class Folder extends AbstractFloatingView implements ClipPathView, DragSo
         invalidate();
     }
 
+    // SomethingOS: the wallpaper blur behind the open folder in Translucent
+    private SomethingFrost mSomethingFrost;
+
+    /** SomethingOS: blurs [bounds] (or the whole folder) behind the folder's background. */
+    private void somethingDrawFrost(Canvas canvas, RectF bounds, float cornerRadius) {
+        if (mSomethingFrost == null) mSomethingFrost = SomethingFrost.create(this);
+        if (mSomethingFrost == null) return;
+        if (bounds != null) {
+            mSomethingFrost.draw(canvas, (int) bounds.left, (int) bounds.top,
+                    (int) bounds.right, (int) bounds.bottom, cornerRadius);
+        } else {
+            mSomethingFrost.draw(canvas, 0, 0, getWidth(), getHeight(), cornerRadius);
+        }
+    }
+
     @Override
     protected void dispatchDraw(Canvas canvas) {
         if (mClipPath != null) {
@@ -1910,6 +1927,8 @@ public class Folder extends AbstractFloatingView implements ClipPathView, DragSo
             canvas.clipPath(mClipPath.getPath());
 
             mBlurBackgroundHelper.drawFolderBlur(canvas, mClipPath, this);
+            // SomethingOS: blur under the see-through folder (Translucent), following the reveal
+            somethingDrawFrost(canvas, mClipPath.getBounds(), mClipPath.getCornerRadius());
             mBackground.draw(canvas);
 
             if (!mIsAnimatingClosed) {
@@ -1923,6 +1942,8 @@ public class Folder extends AbstractFloatingView implements ClipPathView, DragSo
             }
         } else {
             mBlurBackgroundHelper.drawFolderBlur(canvas, null, this);
+            // SomethingOS: blur under the see-through folder (Translucent)
+            somethingDrawFrost(canvas, null, mBackground.getCornerRadius());
             mBackground.draw(canvas);
 
             super.dispatchDraw(canvas);

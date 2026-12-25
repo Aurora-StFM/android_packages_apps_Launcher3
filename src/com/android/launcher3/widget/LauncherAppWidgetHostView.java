@@ -20,7 +20,10 @@ import static android.appwidget.AppWidgetManager.INVALID_APPWIDGET_ID;
 
 import android.appwidget.AppWidgetProviderInfo;
 import android.content.Context;
+import android.graphics.Canvas;
 import android.graphics.Rect;
+
+import com.android.launcher3.somethingos.SomethingWidgetFrost;
 import android.os.Handler;
 import android.os.Parcelable;
 import android.os.SystemClock;
@@ -81,6 +84,8 @@ public class LauncherAppWidgetHostView extends BaseLauncherAppWidgetHostView
     private static final Integer NO_LAYOUT_ID = Integer.valueOf(0);
 
     private final CheckLongPressHelper mLongPressHelper;
+    // SomethingOS: the wallpaper blur behind SomethingWidgets widgets in Translucent
+    private final SomethingWidgetFrost mSomethingFrost = new SomethingWidgetFrost(this);
     private final CustomEventsTouchHandler mCustomEventsTouchHandler;
     protected final ActivityContext mActivityContext;
 
@@ -466,5 +471,12 @@ public class LauncherAppWidgetHostView extends BaseLauncherAppWidgetHostView
         } catch (Exception e) {
             Log.i(TAG, "Exception: " + e);
         }
+    }
+
+    @Override
+    protected void dispatchDraw(Canvas canvas) {
+        // SomethingOS: blur behind the widget's see-through shape (Translucent), under it
+        mSomethingFrost.draw(canvas, this);
+        super.dispatchDraw(canvas);
     }
 }

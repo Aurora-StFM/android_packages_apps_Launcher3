@@ -68,6 +68,7 @@ import androidx.core.graphics.ColorUtils;
 import androidx.core.util.Consumer;
 import androidx.recyclerview.widget.RecyclerView;
 
+import com.android.launcher3.somethingos.SomethingStyle;
 import com.android.launcher3.DeviceProfile;
 import com.android.launcher3.DeviceProfile.OnDeviceProfileChangeListener;
 import com.android.launcher3.DragSource;
@@ -858,8 +859,10 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
         int color = isBackgroundBlurEnabled()
                 ? mBottomSheetBackgroundColorOverBlur
                 : mBottomSheetBackgroundColorBlurFallback;
-        // SomethingOS: the card is opaque, like NothingOS's cards (it covers the grid's icons)
-        return mSomethingCard ? ColorUtils.setAlphaComponent(color, 255) : color;
+        // SomethingOS: the card takes the SomethingOS style's surface colour: solid in Classic
+        // and Dynamic (it covers the grid's icons), see-through in Translucent, where the home
+        // screen behind it is blurred while the drawer is open
+        return mSomethingCard ? SomethingStyle.surfaceColour(getContext()) : color;
     }
 
     boolean isBackgroundBlurEnabled() {

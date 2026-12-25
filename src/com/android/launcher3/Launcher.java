@@ -251,6 +251,7 @@ import com.android.launcher3.widget.picker.model.WidgetPickerDataProvider;
 import com.android.launcher3.widget.util.WidgetSizeHandler;
 import com.android.launcher3.somethingos.SomethingWidgetArea;
 import com.android.launcher3.somethingos.SomethingSquareGrid;
+import com.android.launcher3.somethingos.SomethingStyle;
 import com.android.systemui.plugins.shared.LauncherOverlayManager;
 import com.android.systemui.plugins.shared.LauncherOverlayManager.LauncherOverlayTouchProxy;
 
@@ -335,6 +336,12 @@ public class Launcher extends StatefulActivity<LauncherState>
     AllAppsTransitionController mAllAppsController;
     // Views that should be blurred when All Apps is open or depth is otherwise applied.
     private List<View> mDepthBlurTargets;
+
+    /** SomethingOS: redraws the launcher's surfaces in the new SomethingOS style. */
+    private final Runnable mSomethingStyleListener = () -> {
+        if (mHotseat != null) mHotseat.somethingStyleChanged();
+        SomethingStyle.invalidateAll(getWindow().getDecorView());
+    };
 
     // Scrim view for the all apps and overview state.
     @Thunk
@@ -1221,6 +1228,9 @@ public class Launcher extends StatefulActivity<LauncherState>
         mWorkspace.getPageIndicator().setPaintColor(Themes.getAttrBoolean(
                 this, R.attr.isWorkspaceDarkText) ? Color.BLACK : Color.WHITE);
 
+        // SomethingOS: recolour the dock box, drawer card and folders when the style changes
+        SomethingStyle.addListener(this, mSomethingStyleListener);
+
         // SomethingOS: the widget area sits outside the workspace, so it's blurred with it
         // (behind the app drawer)
         View somethingWidgetArea = findViewById(R.id.somethingos_widget_area);
@@ -1594,6 +1604,7 @@ public class Launcher extends StatefulActivity<LauncherState>
     @Override
     public void onDestroy() {
         super.onDestroy();
+        SomethingStyle.removeListener(mSomethingStyleListener); // SomethingOS
         ACTIVITY_TRACKER.onContextDestroyed(this);
 
         if (mNaturalScrollingChangedSafeCloseable != null) {

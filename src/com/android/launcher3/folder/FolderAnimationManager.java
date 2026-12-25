@@ -39,6 +39,7 @@ import android.view.animation.Interpolator;
 
 import androidx.annotation.NonNull;
 
+import com.android.launcher3.somethingos.SomethingStyle;
 import com.android.launcher3.BubbleTextView;
 import com.android.launcher3.CellLayout;
 import com.android.launcher3.DeviceProfile;
@@ -187,8 +188,9 @@ public class FolderAnimationManager implements FolderAnimationCreator {
         final float yDistance = initialY - lp.y;
 
         // Set up the Folder background.
-        final int initialColor = Themes.getAttrColor(mContext, R.attr.folderPreviewColor);
-        final int finalColor = Themes.getAttrColor(mContext, R.attr.folderBackgroundColor);
+        // SomethingOS: the folder icon and the open folder take the style's surface colour
+        final int initialColor = SomethingStyle.surfaceColour(mContext);
+        final int finalColor = SomethingStyle.surfaceColour(mContext);
 
         mFolderBackground.mutate();
         mFolderBackground.setColor(mIsOpening ? initialColor : finalColor);

@@ -10,6 +10,7 @@ import android.appwidget.AppWidgetHostView
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Canvas
 import android.graphics.Rect
 import android.os.Bundle
 import android.util.AttributeSet
@@ -248,6 +249,13 @@ constructor(context: Context, attrs: AttributeSet? = null) : FrameLayout(context
         private var downY = 0f
         private var lifted = false
         private var moving = false
+        // The wallpaper blur behind the widget's shape, in Translucent
+        private val frost = SomethingWidgetFrost(this)
+
+        override fun dispatchDraw(canvas: Canvas) {
+            frost.draw(canvas, hostView)
+            super.dispatchDraw(canvas)
+        }
 
         init {
             hostView?.let {

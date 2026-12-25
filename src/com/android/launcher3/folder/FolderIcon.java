@@ -47,6 +47,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.android.app.animation.Interpolators;
+import com.android.launcher3.somethingos.SomethingFrost;
 import com.android.launcher3.Alarm;
 import com.android.launcher3.BubbleTextView;
 import com.android.launcher3.CellLayout;
@@ -609,6 +610,9 @@ public class FolderIcon extends FrameLayout implements FloatingIconViewCompanion
         return mPreviewItemManager;
     }
 
+    // SomethingOS: the wallpaper blur behind the folder icon in Translucent
+    private SomethingFrost mSomethingFrost;
+
     @Override
     protected void dispatchDraw(Canvas canvas) {
         // Draw selection highlight before super.dispatchDraw() so that it appears behind the title
@@ -623,6 +627,15 @@ public class FolderIcon extends FrameLayout implements FloatingIconViewCompanion
         mPreviewItemManager.recomputePreviewDrawingParams();
 
         if (!mBackground.drawingDelegated()) {
+            // SomethingOS: blur under the see-through folder background (Translucent)
+            if (mSomethingFrost == null) mSomethingFrost = SomethingFrost.create(this);
+            if (mSomethingFrost != null) {
+                int radius = mBackground.getScaledRadius();
+                int left = mBackground.getOffsetX();
+                int top = mBackground.getOffsetY();
+                mSomethingFrost.draw(canvas, left, top, left + 2 * radius, top + 2 * radius,
+                        radius);
+            }
             mBackground.drawBackground(canvas);
         }
 
