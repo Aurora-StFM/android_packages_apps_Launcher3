@@ -167,10 +167,16 @@ abstract class SomethingSheet(protected val launcher: Launcher, private val full
 class SomethingWidgetPicker
 private constructor(
     launcher: Launcher,
+    fits: ((SomethingWidgetCatalog.Option) -> Boolean)?,
     private val onAdd: (SomethingWidgetCatalog.Option) -> Unit,
 ) : SomethingSheet(launcher, fullHeight = true) {
 
-    private val entries = SomethingWidgetCatalog.load(launcher)
+    /** Everything, or (with [fits]) only the sizes and widgets that fit where it's going. */
+    private val entries =
+        SomethingWidgetCatalog.load(launcher).mapNotNull { entry ->
+            if (fits == null) entry
+            else entry.options.filter(fits).takeIf { it.isNotEmpty() }?.let { entry.copy(options = it) }
+        }
     private val adapter = TileAdapter()
 
     init {
@@ -359,10 +365,18 @@ private constructor(
         private const val TYPE_TILE = 0
         private const val TYPE_ROW = 1
 
-        /** Opens the picker; [onAdd] gets the widget and size chosen. */
+        /**
+         * Opens the picker; [onAdd] gets the widget and size chosen. With [fits], only the sizes
+         * it accepts are offered (the widget area offers only what fits it).
+         */
         @JvmStatic
-        fun show(launcher: Launcher, onAdd: (SomethingWidgetCatalog.Option) -> Unit) {
-            SomethingWidgetPicker(launcher, onAdd).open()
+        @JvmOverloads
+        fun show(
+            launcher: Launcher,
+            fits: ((SomethingWidgetCatalog.Option) -> Boolean)? = null,
+            onAdd: (SomethingWidgetCatalog.Option) -> Unit,
+        ) {
+            SomethingWidgetPicker(launcher, fits, onAdd).open()
         }
     }
 }

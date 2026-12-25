@@ -39,11 +39,12 @@ import com.android.launcher3.popup.PopupData
  * in the vendor repo): 10 cells the size of the grid's, 5 x 2 above the grid in portrait and
  * 2 x 5 to its left in landscape, the same on every home screen page, for any app's widgets.
  *
- * - Long-press the empty area to add a widget (Android's widget picker). Long-press a widget
- *   and drag to move it; let go without moving to edit it ([SomethingAreaEditFrame]: resize
- *   handles, Remove, Settings), like widgets on the home grid.
- * - Widgets are saved in portrait cells (column 0-4, row 0-1); landscape swaps rows and
- *   columns, so a 2 x 1 widget becomes 1 x 2 there and the arrangement is kept.
+ * - Long-press the empty area to add a widget ([SomethingWidgetPicker], only sizes that fit).
+ *   Long-press a widget for Launcher3's pop-up; drag it to move it or onto Remove.
+ * - Portrait and landscape each have their own layout, so widgets keep their shape (a 2 x 1
+ *   pill stays wide) and reading order when the screen turns; moving widgets in one
+ *   orientation doesn't move them in the other. A new widget goes in both, at its size, or not
+ *   at all if there's no room.
  * - It has its own widget host ([HOST_ID]): the launcher deletes widget ids its own host has
  *   that aren't on the workspace.
  * - It follows the workspace: placed from the workspace's position, and faded with it (all
@@ -67,10 +68,29 @@ constructor(context: Context, attrs: AttributeSet? = null) : FrameLayout(context
     private var listening = false
     private var pendingId = AppWidgetManager.INVALID_APPWIDGET_ID
 
-    /** One placed widget, in portrait cells. */
+    /** One placed widget, in one orientation's cells. */
     private data class Item(val id: Int, val x: Int, val y: Int, val w: Int, val h: Int)
 
-    private var items: List<Item> = load()
+    /**
+     * Each orientation has its own layout (portrait 5 x 2, landscape 2 x 5), so widgets keep
+     * their shape and reading order when the screen turns instead of the cells being mirrored
+     * (which stood pills on their side). A layout missing a widget gets it in reading order.
+     */
+    private var portraitItems: List<Item>
+    private var landscapeItems: List<Item>
+
+    init {
+        val (p, l) = loadLayouts(prefs)
+        portraitItems = p
+        landscapeItems = l
+    }
+
+    /** The layout of the current orientation. */
+    private var items: List<Item>
+        get() = if (landscape) landscapeItems else portraitItems
+        set(value) {
+            if (landscape) landscapeItems = value else portraitItems = value
+        }
     private var side = 0
     private var gap = 0
     private var landscape = false
@@ -174,13 +194,11 @@ constructor(context: Context, attrs: AttributeSet? = null) : FrameLayout(context
         layoutWidgets()
     }
 
-    /** Portrait cells to this orientation's: landscape swaps columns and rows. */
+    /** An item's cells in pixels in this view. */
     private fun cellRect(item: Item): Rect {
-        val (x, y, w, h) =
-            if (landscape) listOf(item.y, item.x, item.h, item.w) else listOf(item.x, item.y, item.w, item.h)
-        val left = x * (side + gap)
-        val top = y * (side + gap)
-        return Rect(left, top, left + w * side + (w - 1) * gap, top + h * side + (h - 1) * gap)
+        val left = item.x * (side + gap)
+        val top = item.y * (side + gap)
+        return Rect(left, top, left + item.w * side + (item.w - 1) * gap, top + item.h * side + (item.h - 1) * gap)
     }
 
     private fun layoutWidgets() {
@@ -331,7 +349,16 @@ constructor(context: Context, attrs: AttributeSet? = null) : FrameLayout(context
     /** Opens SomethingOS's widget picker (the same as the home screen's) for the area. */
     private fun addWidget() {
         val launcher = launcher ?: return
-        SomethingWidgetPicker.show(launcher) { option -> addFromPicker(option) }
+        // Only sizes that can fit the area at all (5 x 2, or 2 x 5 turned)
+        SomethingWidgetPicker.show(
+            launcher,
+            fits = { o ->
+                (o.spanX <= PORTRAIT_COLS && o.spanY <= PORTRAIT_ROWS) ||
+                    (o.spanY <= PORTRAIT_COLS && o.spanX <= PORTRAIT_ROWS)
+            },
+        ) { option ->
+            addFromPicker(option)
+        }
     }
 
     /** The size picked for the widget being added, in portrait cells. */
@@ -436,27 +463,30 @@ constructor(context: Context, attrs: AttributeSet? = null) : FrameLayout(context
         return true
     }
 
-    /** Places a new widget at the first free spot (portrait cells), shrinking it if needed. */
+    /**
+     * Places a new widget at its size ([width] x [height] as picked) at the first free spot of
+     * both layouts. It's never shrunk: if there's no room for it, it isn't added.
+     */
     private fun place(id: Int, width: Int, height: Int) {
-        for ((w, h) in listOf(width to height, minOf(width, 2) to height, 1 to 1)) {
-            for (y in 0..(SomethingSquareGrid.AREA_CELLS - h)) {
-                for (x in 0..(SomethingSquareGrid.COLUMNS - w)) {
-                    if (items.none { overlaps(it, x, y, w, h) }) {
-                        items = items + Item(id, x, y, w, h)
-                        save()
-                        place()
-                        return
-                    }
-                }
-            }
+        val p = spotFor(portraitItems, PORTRAIT_COLS, PORTRAIT_ROWS, width, height, null)
+        val l = spotFor(landscapeItems, LANDSCAPE_COLS, LANDSCAPE_ROWS, width, height, null)
+        if (p == null || l == null) {
+            host.deleteAppWidgetId(id)
+            noRoom()
+            return
         }
-        // No room: let it go
-        host.deleteAppWidgetId(id)
-        android.widget.Toast.makeText(context, R.string.out_of_space, android.widget.Toast.LENGTH_SHORT).show()
+        portraitItems = portraitItems + p.copy(id = id)
+        landscapeItems = landscapeItems + l.copy(id = id)
+        save()
+        place()
+    }
+
+    private fun noRoom() {
+        android.widget.Toast.makeText(context, R.string.somethingos_widget_area_no_room, android.widget.Toast.LENGTH_SHORT).show()
     }
 
     private fun overlaps(item: Item, x: Int, y: Int, w: Int, h: Int) =
-        x < item.x + item.w && item.x < x + w && y < item.y + item.h && item.y < y + h
+        Companion.overlaps(item, x, y, w, h)
 
     // ---- Editing ----------------------------------------------------------------------------
 
@@ -466,27 +496,41 @@ constructor(context: Context, attrs: AttributeSet? = null) : FrameLayout(context
     private val orientedRows
         get() = if (landscape) SomethingSquareGrid.COLUMNS else SomethingSquareGrid.AREA_CELLS
 
-    /** [item]'s cells in this orientation, as left, top, right, bottom. */
-    private fun oriented(item: Item): Rect =
-        if (landscape) Rect(item.y, item.x, item.y + item.h, item.x + item.w)
-        else Rect(item.x, item.y, item.x + item.w, item.y + item.h)
+    /** [item]'s cells as left, top, right, bottom. */
+    private fun oriented(item: Item): Rect = Rect(item.x, item.y, item.x + item.w, item.y + item.h)
 
-    /** Cells in this orientation back to a portrait item. */
-    private fun portrait(id: Int, c: Rect): Item =
-        if (landscape) Item(id, c.top, c.left, c.height(), c.width())
-        else Item(id, c.left, c.top, c.width(), c.height())
+    private fun toItem(id: Int, c: Rect): Item = Item(id, c.left, c.top, c.width(), c.height())
 
     /** Whether [c] (this orientation) is inside the area and clear of other widgets. */
     private fun isFree(id: Int, c: Rect): Boolean {
         if (c.left < 0 || c.top < 0 || c.right > orientedColumns || c.bottom > orientedRows) return false
-        val wanted = portrait(id, c)
-        return items.none { it.id != id && overlaps(it, wanted.x, wanted.y, wanted.w, wanted.h) }
+        return items.none { it.id != id && overlaps(it, c.left, c.top, c.width(), c.height()) }
     }
 
-    private fun update(id: Int, c: Rect) {
-        items = items.map { if (it.id == id) portrait(id, c) else it }
+    /**
+     * Moves or resizes a widget in this orientation's layout. A new size ([resized]) also goes to
+     * the other orientation's layout: in place if it fits there, else at the first free spot,
+     * else that layout is laid out again in reading order.
+     */
+    private fun update(id: Int, c: Rect, resized: Boolean = false) {
+        items = items.map { if (it.id == id) toItem(id, c) else it }
+        if (resized) resizeOther(id, c.width(), c.height())
         save()
         layoutWidgets()
+    }
+
+    /** Gives [id] the size [w] x [h] (this orientation's) in the other orientation's layout. */
+    private fun resizeOther(id: Int, w: Int, h: Int) {
+        val otherIsLandscape = !landscape
+        val other = if (otherIsLandscape) landscapeItems else portraitItems
+        val cols = if (otherIsLandscape) LANDSCAPE_COLS else PORTRAIT_COLS
+        val rows = if (otherIsLandscape) LANDSCAPE_ROWS else PORTRAIT_ROWS
+        val old = other.firstOrNull { it.id == id }
+        val spot = spotFor(other, cols, rows, w, h, id, prefer = old)
+        val updated =
+            if (spot != null) other.filter { it.id != id } + spot.copy(id = id)
+            else reflow(items, cols, rows)
+        if (otherIsLandscape) landscapeItems = updated else portraitItems = updated
     }
 
     /** The cells a dragged widget would land in (this orientation), or null if they're taken. */
@@ -623,32 +667,31 @@ constructor(context: Context, attrs: AttributeSet? = null) : FrameLayout(context
     private fun changeSize(id: Int, sizes: List<SomethingWidgetCatalog.Option>) {
         val launcher = launcher ?: return
         val item = items.firstOrNull { it.id == id } ?: return
-        val start = sizes.indexOfFirst { it.spanX == item.w && it.spanY == item.h }.coerceAtLeast(0)
+        val start =
+            sizes.indexOfFirst {
+                (it.spanX == item.w && it.spanY == item.h) || (it.spanX == item.h && it.spanY == item.w)
+            }.coerceAtLeast(0)
         SomethingWidgetDetailSheet(launcher, sizes.first().label, sizes, start) { option ->
             resizeTo(id, option.spanX, option.spanY)
         }
             .open()
     }
 
-    /** Gives a widget another size (portrait cells): in place if it fits, else anywhere free. */
+    /**
+     * Gives a widget another of its sizes ([w] x [h] as offered), in both layouts: in place if it
+     * fits, else at the first free spot. Nothing changes if either layout has no room.
+     */
     private fun resizeTo(id: Int, w: Int, h: Int) {
-        val item = items.firstOrNull { it.id == id } ?: return
-        if (w == item.w && h == item.h) return
-        val others = items.filter { it.id != id }
-        fun fits(x: Int, y: Int) =
-            x >= 0 && y >= 0 && x + w <= SomethingSquareGrid.COLUMNS &&
-                y + h <= SomethingSquareGrid.AREA_CELLS && others.none { overlaps(it, x, y, w, h) }
-        val spot =
-            if (fits(item.x, item.y)) item.x to item.y
-            else
-                (0..(SomethingSquareGrid.AREA_CELLS - h)).asSequence()
-                    .flatMap { y -> (0..(SomethingSquareGrid.COLUMNS - w)).asSequence().map { x -> x to y } }
-                    .firstOrNull { (x, y) -> fits(x, y) }
-        if (spot == null) {
-            android.widget.Toast.makeText(context, R.string.out_of_space, android.widget.Toast.LENGTH_SHORT).show()
+        val oldP = portraitItems.firstOrNull { it.id == id } ?: return
+        val oldL = landscapeItems.firstOrNull { it.id == id }
+        val p = spotFor(portraitItems, PORTRAIT_COLS, PORTRAIT_ROWS, w, h, id, prefer = oldP)
+        val l = spotFor(landscapeItems, LANDSCAPE_COLS, LANDSCAPE_ROWS, w, h, id, prefer = oldL)
+        if (p == null || l == null) {
+            noRoom()
             return
         }
-        items = items.map { if (it.id == id) Item(id, spot.first, spot.second, w, h) else it }
+        portraitItems = portraitItems.filter { it.id != id } + p.copy(id = id)
+        landscapeItems = landscapeItems.filter { it.id != id } + l.copy(id = id)
         save()
         layoutWidgets()
     }
@@ -684,13 +727,14 @@ constructor(context: Context, attrs: AttributeSet? = null) : FrameLayout(context
                 resizeX = (mode and android.appwidget.AppWidgetProviderInfo.RESIZE_HORIZONTAL) != 0,
                 resizeY = (mode and android.appwidget.AppWidgetProviderInfo.RESIZE_VERTICAL) != 0,
                 isFree = { c -> isFree(id, c) },
-                onResize = { c -> update(id, c) },
+                onResize = { c -> update(id, c, resized = true) },
             )
             .open()
     }
 
     private fun remove(id: Int) {
-        items = items.filter { it.id != id }
+        portraitItems = portraitItems.filter { it.id != id }
+        landscapeItems = landscapeItems.filter { it.id != id }
         save()
         try {
             host.deleteAppWidgetId(id)
@@ -712,21 +756,89 @@ constructor(context: Context, attrs: AttributeSet? = null) : FrameLayout(context
 
     // ---- Storage -----------------------------------------------------------------------------
 
-    private fun load(): List<Item> = loadItems(prefs)
-
     private fun save() {
         prefs.edit()
-            .putString(KEY_ITEMS, items.joinToString(";") { "${it.id},${it.x},${it.y},${it.w},${it.h}" })
+            .putString(KEY_ITEMS, encode(portraitItems))
+            .putString(KEY_LANDSCAPE, encode(landscapeItems))
             .apply()
     }
 
     companion object {
-        private fun loadItems(prefs: android.content.SharedPreferences): List<Item> =
-            prefs.getString(KEY_ITEMS, "").orEmpty().split(';').mapNotNull { entry ->
+        private const val PORTRAIT_COLS = SomethingSquareGrid.COLUMNS
+        private const val PORTRAIT_ROWS = SomethingSquareGrid.AREA_CELLS
+        private const val LANDSCAPE_COLS = SomethingSquareGrid.AREA_CELLS
+        private const val LANDSCAPE_ROWS = SomethingSquareGrid.COLUMNS
+
+        private fun encode(items: List<Item>) = items.joinToString(";") { "${it.id},${it.x},${it.y},${it.w},${it.h}" }
+
+        private fun decode(text: String?): List<Item> =
+            text.orEmpty().split(';').mapNotNull { entry ->
                 val parts = entry.split(',').map { it.toIntOrNull() }
                 if (parts.size != 5 || parts.any { it == null }) null
                 else Item(parts[0]!!, parts[1]!!, parts[2]!!, parts[3]!!, parts[4]!!)
             }
+
+        private fun overlaps(item: Item, x: Int, y: Int, w: Int, h: Int) =
+            x < item.x + item.w && item.x < x + w && y < item.y + item.h && item.y < y + h
+
+        /**
+         * Where a [w] x [h] widget goes in [list] ([cols] x [rows] cells), ignoring [exclude]:
+         * [prefer]'s spot if it fits there, else the first free spot in reading order. The
+         * widget keeps its shape if it fits; turned on its side only if it can't (a widget
+         * wider than the landscape strip). Null if there's no room. The id isn't set.
+         */
+        private fun spotFor(
+            list: List<Item>,
+            cols: Int,
+            rows: Int,
+            w: Int,
+            h: Int,
+            exclude: Int?,
+            prefer: Item? = null,
+        ): Item? {
+            val (sw, sh) =
+                when {
+                    w <= cols && h <= rows -> w to h
+                    h <= cols && w <= rows -> h to w
+                    else -> return null
+                }
+            val others = list.filter { it.id != exclude }
+            fun fits(x: Int, y: Int) =
+                x >= 0 && y >= 0 && x + sw <= cols && y + sh <= rows &&
+                    others.none { overlaps(it, x, y, sw, sh) }
+            if (prefer != null && fits(prefer.x, prefer.y)) return Item(0, prefer.x, prefer.y, sw, sh)
+            for (y in 0..(rows - sh)) for (x in 0..(cols - sw)) if (fits(x, y)) return Item(0, x, y, sw, sh)
+            return null
+        }
+
+        /** [from]'s widgets laid out afresh in a [cols] x [rows] layout, in reading order. */
+        private fun reflow(from: List<Item>, cols: Int, rows: Int): List<Item> {
+            var out = emptyList<Item>()
+            for (item in from.sortedWith(compareBy({ it.y }, { it.x }))) {
+                val spot = spotFor(out, cols, rows, item.w, item.h, null) ?: continue
+                out = out + spot.copy(id = item.id)
+            }
+            return out
+        }
+
+        /**
+         * Both layouts. The portrait one is the reference (older versions saved only it, and
+         * mirrored it for landscape); widgets missing from the landscape one are added in the
+         * portrait layout's reading order, and ones no longer in the portrait one are dropped.
+         */
+        private fun loadLayouts(prefs: android.content.SharedPreferences): Pair<List<Item>, List<Item>> {
+            val portrait = decode(prefs.getString(KEY_ITEMS, ""))
+            val ids = portrait.map { it.id }.toSet()
+            var landscape =
+                if (prefs.contains(KEY_LANDSCAPE)) decode(prefs.getString(KEY_LANDSCAPE, "")).filter { it.id in ids }
+                else reflow(portrait, LANDSCAPE_COLS, LANDSCAPE_ROWS)
+            val missing = portrait.filter { p -> landscape.none { it.id == p.id } }
+            for (item in missing.sortedWith(compareBy({ it.y }, { it.x }))) {
+                val spot = spotFor(landscape, LANDSCAPE_COLS, LANDSCAPE_ROWS, item.w, item.h, null) ?: continue
+                landscape = landscape + spot.copy(id = item.id)
+            }
+            return portrait to landscape
+        }
 
         /**
          * The widget area in Wallpaper & style's home screen preview (LauncherPreviewRenderer):
@@ -737,14 +849,14 @@ constructor(context: Context, attrs: AttributeSet? = null) : FrameLayout(context
         @JvmStatic
         fun addPreview(context: Context, dp: DeviceProfile, root: ViewGroup, grid: View) {
             if (!SomethingSquareGrid.applies(dp.inv, dp.deviceProperties)) return
-            val items =
-                loadItems(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE))
-            if (items.isEmpty()) return
+            val layouts = loadLayouts(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE))
             val profile = dp.workspaceProfile
             val side = profile.cellSize.x
             val gap = maxOf(profile.cellLayoutBorderSpacePx.x, profile.cellLayoutBorderSpacePx.y)
             if (side <= 0) return
             val landscape = dp.deviceProperties.isLandscape
+            val items = if (landscape) layouts.second else layouts.first
+            if (items.isEmpty()) return
             val manager = AppWidgetManager.getInstance(context) ?: return
             // Not listening: the preview is a snapshot, and the real area's host listens
             val host = AppWidgetHost(context.applicationContext, HOST_ID)
@@ -753,9 +865,7 @@ constructor(context: Context, attrs: AttributeSet? = null) : FrameLayout(context
             val density = context.resources.displayMetrics.density
             val padding = AppWidgetHostView.getDefaultPaddingForWidget(context, null, null)
             for (item in items) {
-                val (x, y, w, h) =
-                    if (landscape) listOf(item.y, item.x, item.h, item.w)
-                    else listOf(item.x, item.y, item.w, item.h)
+                val (x, y, w, h) = listOf(item.x, item.y, item.w, item.h)
                 val width = w * side + (w - 1) * gap
                 val height = h * side + (h - 1) * gap
                 val view: AppWidgetHostView? =
@@ -819,6 +929,8 @@ constructor(context: Context, attrs: AttributeSet? = null) : FrameLayout(context
         private const val TAG = "SomethingWidgetArea"
         private const val PREFS = "somethingos_widget_area"
         private const val KEY_ITEMS = "items"
+        /** The landscape layout (added later: when missing, it's made from the portrait one). */
+        private const val KEY_LANDSCAPE = "items_landscape"
         /** Not the launcher's (1024) or SystemUI's lock screen host. */
         private const val HOST_ID = 0x534F48
         const val REQUEST_PICK = 0x5301

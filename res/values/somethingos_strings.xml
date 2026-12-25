@@ -19,6 +19,8 @@
     <!-- Widget area pop-up: resize a widget / pick another size -->
     <string name="somethingos_widget_resize">Resize</string>
     <string name="somethingos_widget_change_size">Change size</string>
+    <!-- Adding or resizing a widget in the widget area when it doesn't fit -->
+    <string name="somethingos_widget_area_no_room">No room for this widget in the widget area</string>
     <!-- Dragging a widget area widget: drop here to remove it -->
     <string name="somethingos_widget_drop_remove">Remove</string>
 </resources>
