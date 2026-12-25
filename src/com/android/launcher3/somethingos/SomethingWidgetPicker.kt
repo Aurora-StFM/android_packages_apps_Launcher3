@@ -490,7 +490,7 @@ class SomethingWidgetDetailSheet(
     private val onPick: (SomethingWidgetCatalog.Option) -> Unit,
 ) : SomethingSheet(launcher, fullHeight = false) {
 
-    private var current = startIndex.coerceIn(0, (options.size - 1).coerceAtLeast(0))
+    private var page = startIndex.coerceIn(0, (options.size - 1).coerceAtLeast(0))
     private val dots = LinearLayout(launcher)
     private val name = text(15f)
     private val size = text(13f, secondaryTextColour)
@@ -528,16 +528,16 @@ class SomethingWidgetDetailSheet(
             object : RecyclerView.OnScrollListener() {
                 override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
                     val centre = snap.findSnapView(recyclerView.layoutManager) ?: return
-                    val page = recyclerView.getChildAdapterPosition(centre)
-                    if (page >= 0 && page != current) {
-                        current = page
+                    val centred = recyclerView.getChildAdapterPosition(centre)
+                    if (centred >= 0 && centred != page) {
+                        page = centred
                         showCurrent()
                     }
                 }
             }
         )
         sheet.addView(pager, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, pageWidth))
-        (pager.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(current, 0)
+        (pager.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(page, 0)
 
         // The centred widget's name, size and description
         for (view in listOf(name, size, description)) {
@@ -566,7 +566,7 @@ class SomethingWidgetDetailSheet(
     }
 
     private fun showCurrent() {
-        val option = options.getOrNull(current) ?: return
+        val option = options.getOrNull(page) ?: return
         name.text = option.label
         size.text = launcher.getString(R.string.somethingos_widgets_size, option.spanX, option.spanY)
         description.text = option.description
@@ -575,13 +575,13 @@ class SomethingWidgetDetailSheet(
             dots.getChildAt(i).background =
                 GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
-                    setColor(if (i == current) textColour else secondaryTextColour)
+                    setColor(if (i == page) textColour else secondaryTextColour)
                 }
         }
     }
 
     private fun tapped(position: Int) {
-        if (position == current) {
+        if (position == page) {
             val option = options.getOrNull(position) ?: return
             close(false)
             onPick(option)
