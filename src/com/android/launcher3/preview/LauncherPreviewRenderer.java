@@ -84,6 +84,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import com.android.launcher3.somethingos.SomethingWidgetArea;
 
 /**
  * Utility class for generating the preview of Launcher for a given InvariantDeviceProfile.
@@ -183,6 +184,9 @@ public class LauncherPreviewRenderer extends BaseContext
             mWorkspaceScreens.put(closestEvenPageId + 1, rightPanel);
         } else {
             mWorkspaceScreens.put(workspaceScreenId, firstScreen);
+            // SomethingOS: the widget area above (or beside) the square grid, as on the home
+            // screen
+            SomethingWidgetArea.addPreview(this, mDp, mRootView, firstScreen);
         }
 
         mWidgetHolder.startListeningForSharedUpdate();

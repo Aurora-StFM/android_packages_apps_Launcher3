@@ -23,6 +23,8 @@ import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import com.android.launcher3.CheckLongPressHelper
+import com.android.launcher3.DeviceProfile
+import com.android.launcher3.InsettableFrameLayout
 import com.android.launcher3.Insettable
 import com.android.launcher3.Launcher
 import com.android.launcher3.R
@@ -502,12 +504,7 @@ constructor(context: Context, attrs: AttributeSet? = null) : FrameLayout(context
 
     // ---- Storage -----------------------------------------------------------------------------
 
-    private fun load(): List<Item> =
-        prefs.getString(KEY_ITEMS, "").orEmpty().split(';').mapNotNull { entry ->
-            val parts = entry.split(',').map { it.toIntOrNull() }
-            if (parts.size != 5 || parts.any { it == null }) null
-            else Item(parts[0]!!, parts[1]!!, parts[2]!!, parts[3]!!, parts[4]!!)
-        }
+    private fun load(): List<Item> = loadItems(prefs)
 
     private fun save() {
         prefs.edit()
@@ -516,6 +513,101 @@ constructor(context: Context, attrs: AttributeSet? = null) : FrameLayout(context
     }
 
     companion object {
+        private fun loadItems(prefs: android.content.SharedPreferences): List<Item> =
+            prefs.getString(KEY_ITEMS, "").orEmpty().split(';').mapNotNull { entry ->
+                val parts = entry.split(',').map { it.toIntOrNull() }
+                if (parts.size != 5 || parts.any { it == null }) null
+                else Item(parts[0]!!, parts[1]!!, parts[2]!!, parts[3]!!, parts[4]!!)
+            }
+
+        /**
+         * The widget area in Wallpaper & style's home screen preview (LauncherPreviewRenderer):
+         * the same widgets in the same cells, above the grid in portrait or beside it in
+         * landscape, not interactive. [root] is the preview's root and [grid] its first page;
+         * the area follows the page's layout. Does nothing without the square grid.
+         */
+        @JvmStatic
+        fun addPreview(context: Context, dp: DeviceProfile, root: ViewGroup, grid: View) {
+            if (!SomethingSquareGrid.applies(dp.inv, dp.deviceProperties)) return
+            val items =
+                loadItems(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE))
+            if (items.isEmpty()) return
+            val profile = dp.workspaceProfile
+            val side = profile.cellSize.x
+            val gap = maxOf(profile.cellLayoutBorderSpacePx.x, profile.cellLayoutBorderSpacePx.y)
+            if (side <= 0) return
+            val landscape = dp.deviceProperties.isLandscape
+            val manager = AppWidgetManager.getInstance(context) ?: return
+            // Not listening: the preview is a snapshot, and the real area's host listens
+            val host = AppWidgetHost(context.applicationContext, HOST_ID)
+            val area = FrameLayout(context)
+            area.clipChildren = false
+            val density = context.resources.displayMetrics.density
+            val padding = AppWidgetHostView.getDefaultPaddingForWidget(context, null, null)
+            for (item in items) {
+                val (x, y, w, h) =
+                    if (landscape) listOf(item.y, item.x, item.h, item.w)
+                    else listOf(item.x, item.y, item.w, item.h)
+                val width = w * side + (w - 1) * gap
+                val height = h * side + (h - 1) * gap
+                val view: AppWidgetHostView? =
+                    try {
+                        manager.getAppWidgetInfo(item.id)?.let { info ->
+                            host.createView(context, item.id, info)
+                        }
+                    } catch (e: RuntimeException) {
+                        Log.w(TAG, "Couldn't preview widget ${item.id}", e)
+                        null
+                    }
+                if (view == null) continue
+                view.setPadding(0, 0, 0, 0)
+                view.updateAppWidgetSize(
+                    Bundle(),
+                    listOf(
+                        SizeF(
+                            (width + padding.left + padding.right) / density,
+                            (height + padding.top + padding.bottom) / density,
+                        )
+                    ),
+                )
+                val lp = FrameLayout.LayoutParams(width, height)
+                lp.leftMargin = x * (side + gap)
+                lp.topMargin = y * (side + gap)
+                area.addView(view, lp)
+            }
+            if (area.childCount == 0) return
+            val gridSize = SomethingSquareGrid.COLUMNS * side + (SomethingSquareGrid.COLUMNS - 1) * gap
+            val depth = SomethingSquareGrid.AREA_CELLS * side + (SomethingSquareGrid.AREA_CELLS - 1) * gap
+            val toGrid = SomethingSquareGrid.AREA_GAP * gap
+            root.addView(
+                area,
+                InsettableFrameLayout.LayoutParams(
+                        if (landscape) depth else gridSize,
+                        if (landscape) gridSize else depth,
+                    )
+                    .apply {
+                        gravity = Gravity.TOP or Gravity.START
+                        // Placed from the page, which already has the insets
+                        ignoreInsets = true
+                    },
+            )
+            // Placed from the page's cells, as the real area is (place())
+            fun position() {
+                var left = grid.paddingLeft
+                var top = grid.paddingTop
+                var v: View? = grid
+                while (v != null && v !== root) {
+                    left += v.left
+                    top += v.top
+                    v = v.parent as? View
+                }
+                area.translationX = (if (landscape) left - toGrid - depth else left).toFloat()
+                area.translationY = (if (landscape) top else top - toGrid - depth).toFloat()
+            }
+            position()
+            grid.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> position() }
+        }
+
         private const val TAG = "SomethingWidgetArea"
         private const val PREFS = "somethingos_widget_area"
         private const val KEY_ITEMS = "items"
