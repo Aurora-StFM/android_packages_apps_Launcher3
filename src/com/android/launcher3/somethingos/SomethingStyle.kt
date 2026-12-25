@@ -38,8 +38,15 @@ object SomethingStyle {
     /** Secure settings written by the theme picker (SomethingThemeStyleViewModel). */
     private const val STYLE_SETTING = "somethingos_theme_style"
 
-    /** Translucent: how much of the surface colour covers the blurred wallpaper. */
-    private const val TRANSLUCENT_ALPHA = 0x8C
+    /**
+     * Translucent: a black (white in light theme) wash over the lightly blurred wallpaper, about
+     * 43%, matched to NothingOS (Phone (4a) Pro) with the same wallpaper.
+     */
+    private const val TRANSLUCENT_ALPHA = 0x6E
+    private const val TRANSLUCENT_DARK = 0x000000
+    private const val TRANSLUCENT_LIGHT = 0xFFFFFF
+
+    /** Classic: NothingOS's near-black (near-white in light theme), solid. */
     private const val DARK_SURFACE = 0x1C1C1C
     private const val LIGHT_SURFACE = 0xF2F2F2
 
@@ -81,9 +88,10 @@ object SomethingStyle {
     fun surfaceColour(context: Context): Int {
         val night = night(context)
         val grey = if (night) DARK_SURFACE else LIGHT_SURFACE
+        val wash = if (night) TRANSLUCENT_DARK else TRANSLUCENT_LIGHT
         return when (style(context)) {
             Style.CLASSIC -> 0xFF000000.toInt() or grey
-            Style.TRANSLUCENT -> (TRANSLUCENT_ALPHA shl 24) or grey
+            Style.TRANSLUCENT -> (TRANSLUCENT_ALPHA shl 24) or wash
             Style.DYNAMIC ->
                 context.getColor(
                     if (night) android.R.color.system_neutral2_900
@@ -96,7 +104,8 @@ object SomethingStyle {
     @JvmStatic
     fun blurRadius(context: Context): Int = (BLUR_RADIUS_DP * context.resources.displayMetrics.density).toInt()
 
-    private const val BLUR_RADIUS_DP = 24
+    /** Light, as on NothingOS: the wallpaper's shapes stay recognisable behind surfaces. */
+    private const val BLUR_RADIUS_DP = 10
 
     /** Runs [listener] (main thread) whenever the style changes, until removed. */
     @JvmStatic
