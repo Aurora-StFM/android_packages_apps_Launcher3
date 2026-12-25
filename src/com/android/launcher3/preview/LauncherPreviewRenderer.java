@@ -84,6 +84,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import com.android.launcher3.somethingos.SomethingSquareGrid;
 import com.android.launcher3.somethingos.SomethingWidgetArea;
 
 /**
@@ -151,7 +152,9 @@ public class LauncherPreviewRenderer extends BaseContext
         measureAndLayoutRootView();
 
         mHotseat = mRootView.findViewById(R.id.hotseat);
-        mHotseat.resetLayout(false);
+        // SomethingOS: the square grid's dock is a column in landscape, as on the home screen
+        // (ModelCallbacks.startBinding); Android's preview always lays it out as a row
+        mHotseat.resetLayout(SomethingSquareGrid.verticalDock(mDp));
 
         CellLayout firstScreen = mRootView.findViewById(R.id.workspace);
         firstScreen.setPadding(
