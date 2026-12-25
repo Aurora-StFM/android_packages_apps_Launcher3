@@ -244,6 +244,12 @@ object WorkspaceLongPressOptions {
             Toast.makeText(ctx, R.string.safemode_widget_error, Toast.LENGTH_SHORT).show()
             return false
         } else {
+            // SomethingOS: the NothingOS-style picker, in the launcher (SomethingWidgetPicker)
+            val launcher = ctx as? com.android.launcher3.Launcher
+            if (launcher != null) {
+                com.android.launcher3.somethingos.SomethingWidgetAdd.openPicker(launcher)
+                return true
+            }
             val intent = Intent(Intent.ACTION_PICK)
             intent.setPackage(ctx.packageName)
             if (ctx !is android.app.Activity) {

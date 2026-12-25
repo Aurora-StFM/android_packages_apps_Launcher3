@@ -3,7 +3,22 @@
      SPDX-FileCopyrightText: 2026 The SomethingOS Project
      SPDX-License-Identifier: Apache-2.0
 -->
-<resources>
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
     <!-- Home screen widget area (tablets), editing a widget: opens the widget's set-up screen -->
     <string name="somethingos_widget_settings">Settings</string>
+    <!-- Widget picker (SomethingWidgetPicker), NothingOS style -->
+    <string name="somethingos_widgets_title">Widgets</string>
+    <string name="somethingos_widgets_search">Search widgets</string>
+    <!-- Picker: an app's row, how many widgets it has -->
+    <plurals name="somethingos_widgets_count">
+        <item quantity="one"><xliff:g id="count">%1$d</xliff:g> widget</item>
+        <item quantity="other"><xliff:g id="count">%1$d</xliff:g> widgets</item>
+    </plurals>
+    <!-- A widget's size in cells, e.g. 2x2 -->
+    <string name="somethingos_widgets_size"><xliff:g id="width">%1$d</xliff:g>x<xliff:g id="height">%2$d</xliff:g></string>
+    <!-- Widget area pop-up: resize a widget / pick another size -->
+    <string name="somethingos_widget_resize">Resize</string>
+    <string name="somethingos_widget_change_size">Change size</string>
+    <!-- Dragging a widget area widget: drop here to remove it -->
+    <string name="somethingos_widget_drop_remove">Remove</string>
 </resources>

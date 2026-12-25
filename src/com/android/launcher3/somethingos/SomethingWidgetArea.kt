@@ -23,12 +23,16 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import com.android.launcher3.AbstractFloatingView
 import com.android.launcher3.CheckLongPressHelper
 import com.android.launcher3.DeviceProfile
 import com.android.launcher3.InsettableFrameLayout
 import com.android.launcher3.Insettable
 import com.android.launcher3.Launcher
 import com.android.launcher3.R
+import com.android.launcher3.popup.PopupCategory
+import com.android.launcher3.popup.PopupContainer
+import com.android.launcher3.popup.PopupData
 
 /**
  * The widget area beside SomethingOS's square home grid on tablets (docs/design/home-screen.md
@@ -271,6 +275,8 @@ constructor(context: Context, attrs: AttributeSet? = null) : FrameLayout(context
             parent?.requestDisallowInterceptTouchEvent(true)
             animate().scaleX(LIFT).scaleY(LIFT).setDuration(150).start()
             bringToFront()
+            // As on the home grid: the widget's pop-up straight away; dragging closes it
+            area.showMenu(id, this)
         }
 
         override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
@@ -290,21 +296,24 @@ constructor(context: Context, attrs: AttributeSet? = null) : FrameLayout(context
             val dy = ev.rawY - downY
             when (ev.actionMasked) {
                 MotionEvent.ACTION_MOVE -> {
-                    if (!moving && Math.hypot(dx.toDouble(), dy.toDouble()) > slop) moving = true
+                    if (!moving && Math.hypot(dx.toDouble(), dy.toDouble()) > slop) {
+                        moving = true
+                        area.startDrag()
+                    }
                     if (moving) {
                         translationX = dx
                         translationY = dy
+                        area.dragMoved(id, this, ev.rawX, ev.rawY)
                     }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     lifted = false
-                    animate().scaleX(1f).scaleY(1f).setDuration(150).start()
+                    animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(150).start()
                     if (moving) {
                         moving = false
-                        area.drop(id, this)
-                    } else if (ev.actionMasked == MotionEvent.ACTION_UP) {
-                        area.edit(id)
+                        area.endDrag(id, this, ev.rawX, ev.rawY, ev.actionMasked == MotionEvent.ACTION_UP)
                     }
+                    // Let go without moving: the pop-up stays open
                 }
             }
             return true
@@ -319,55 +328,111 @@ constructor(context: Context, attrs: AttributeSet? = null) : FrameLayout(context
         return true
     }
 
+    /** Opens SomethingOS's widget picker (the same as the home screen's) for the area. */
     private fun addWidget() {
         val launcher = launcher ?: return
-        pendingId =
+        SomethingWidgetPicker.show(launcher) { option -> addFromPicker(option) }
+    }
+
+    /** The size picked for the widget being added, in portrait cells. */
+    private var pendingSpan: Pair<Int, Int>? = null
+
+    /**
+     * Adds the widget picked in [SomethingWidgetPicker]: binds it (asking for permission if the
+     * system wants it), opens its set-up screen if it has one, then places it at the picked size.
+     */
+    private fun addFromPicker(option: SomethingWidgetCatalog.Option) {
+        val launcher = launcher ?: return
+        val id =
             try {
                 host.allocateAppWidgetId()
             } catch (e: RuntimeException) {
+                Log.w(TAG, "Couldn't get a widget id", e)
                 return
             }
-        val pick =
-            Intent(AppWidgetManager.ACTION_APPWIDGET_PICK)
-                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, pendingId)
-        try {
-            launcher.startActivityForResult(pick, REQUEST_PICK)
-        } catch (e: RuntimeException) {
-            Log.w(TAG, "No widget picker", e)
-            host.deleteAppWidgetId(pendingId)
-            pendingId = AppWidgetManager.INVALID_APPWIDGET_ID
+        pendingId = id
+        pendingSpan = option.spanX to option.spanY
+        val bound =
+            try {
+                manager?.bindAppWidgetIdIfAllowed(id, option.info.profile, option.info.provider, null) == true
+            } catch (e: RuntimeException) {
+                false
+            }
+        if (bound) {
+            afterBind(id)
+            return
         }
+        val ask =
+            Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, option.info.provider)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER_PROFILE, option.info.profile)
+        try {
+            launcher.startActivityForResult(ask, REQUEST_BIND)
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "Couldn't ask to bind the widget", e)
+            cancelPending(id)
+        }
+    }
+
+    /** A bound widget: its set-up screen first, if it has one, then into the area. */
+    private fun afterBind(id: Int) {
+        val launcher = launcher ?: return
+        val info = manager?.getAppWidgetInfo(id)
+        if (info == null) {
+            cancelPending(id)
+            return
+        }
+        if (info.configure != null) {
+            try {
+                host.startAppWidgetConfigureActivityForResult(launcher, id, 0, REQUEST_CONFIGURE, null)
+                return
+            } catch (e: RuntimeException) {
+                Log.w(TAG, "Couldn't open the widget's set-up screen", e)
+            }
+        }
+        placeNew(id, info)
+    }
+
+    private fun placeNew(id: Int, info: android.appwidget.AppWidgetProviderInfo) {
+        val (w, h) = pendingSpan ?: (info.targetCellWidth to info.targetCellHeight)
+        place(id, w.coerceIn(1, SomethingSquareGrid.COLUMNS), h.coerceIn(1, SomethingSquareGrid.AREA_CELLS))
+        pendingSpan = null
+        pendingId = AppWidgetManager.INVALID_APPWIDGET_ID
+    }
+
+    private fun cancelPending(id: Int) {
+        if (id != AppWidgetManager.INVALID_APPWIDGET_ID) {
+            try {
+                host.deleteAppWidgetId(id)
+            } catch (e: RuntimeException) {
+                // Already gone
+            }
+        }
+        pendingSpan = null
+        pendingId = AppWidgetManager.INVALID_APPWIDGET_ID
     }
 
     /** The launcher passes results here first; returns true if it was ours. */
     fun handleActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
         // A changed set-up: the widget updates itself
         if (requestCode == REQUEST_RECONFIGURE) return true
-        if (requestCode != REQUEST_PICK && requestCode != REQUEST_CONFIGURE) return false
-        val launcher = launcher ?: return true
+        if (requestCode != REQUEST_PICK && requestCode != REQUEST_CONFIGURE && requestCode != REQUEST_BIND) {
+            return false
+        }
         val id =
             data?.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, pendingId) ?: pendingId
         if (resultCode != android.app.Activity.RESULT_OK || id == AppWidgetManager.INVALID_APPWIDGET_ID) {
-            if (id != AppWidgetManager.INVALID_APPWIDGET_ID) host.deleteAppWidgetId(id)
-            pendingId = AppWidgetManager.INVALID_APPWIDGET_ID
+            cancelPending(id)
             return true
         }
-        val info = manager?.getAppWidgetInfo(id)
-        if (info == null) {
-            host.deleteAppWidgetId(id)
-            return true
-        }
-        if (requestCode == REQUEST_PICK && info.configure != null) {
-            // Its set-up screen first
-            try {
-                host.startAppWidgetConfigureActivityForResult(launcher, id, 0, REQUEST_CONFIGURE, null)
-                return true
-            } catch (e: RuntimeException) {
-                Log.w(TAG, "Couldn't open the widget's set-up screen", e)
+        when (requestCode) {
+            REQUEST_BIND, REQUEST_PICK -> afterBind(id)
+            REQUEST_CONFIGURE -> {
+                val info = manager?.getAppWidgetInfo(id)
+                if (info == null) cancelPending(id) else placeNew(id, info)
             }
         }
-        place(id, info.targetCellWidth.coerceIn(1, SomethingSquareGrid.COLUMNS), info.targetCellHeight.coerceIn(1, SomethingSquareGrid.AREA_CELLS))
-        pendingId = AppWidgetManager.INVALID_APPWIDGET_ID
         return true
     }
 
@@ -424,23 +489,28 @@ constructor(context: Context, attrs: AttributeSet? = null) : FrameLayout(context
         layoutWidgets()
     }
 
-    /** A dragged widget let go: to the nearest cells it fits in, or back where it was. */
-    private fun drop(id: Int, view: View) {
-        val item = items.firstOrNull { it.id == id }
+    /** The cells a dragged widget would land in (this orientation), or null if they're taken. */
+    private fun dropTarget(id: Int, view: View): Rect? {
+        val item = items.firstOrNull { it.id == id } ?: return null
         val pitch = side + gap
-        if (item == null || pitch <= 0) {
-            view.animate().translationX(0f).translationY(0f).setDuration(150).start()
-            return
-        }
+        if (pitch <= 0) return null
         val now = oriented(item)
         val lp = view.layoutParams as FrameLayout.LayoutParams
-        val left = ((lp.leftMargin + view.translationX) / pitch).let { Math.round(it) }
+        val left = Math.round((lp.leftMargin + view.translationX) / pitch)
             .coerceIn(0, orientedColumns - now.width())
-        val top = ((lp.topMargin + view.translationY) / pitch).let { Math.round(it) }
+        val top = Math.round((lp.topMargin + view.translationY) / pitch)
             .coerceIn(0, orientedRows - now.height())
         val target = Rect(left, top, left + now.width(), top + now.height())
-        if (target != now && isFree(id, target)) {
+        return if (target == now || isFree(id, target)) target else null
+    }
+
+    /** A dragged widget let go: to the cells it would land in, or back where it was. */
+    private fun drop(id: Int, view: View) {
+        val item = items.firstOrNull { it.id == id }
+        val target = dropTarget(id, view)
+        if (item != null && target != null && target != oriented(item)) {
             // Keep it where the finger left it, then slide into its new cells
+            val lp = view.layoutParams as FrameLayout.LayoutParams
             val oldLeft = lp.leftMargin + view.translationX
             val oldTop = lp.topMargin + view.translationY
             update(id, target)
@@ -451,7 +521,139 @@ constructor(context: Context, attrs: AttributeSet? = null) : FrameLayout(context
         view.animate().translationX(0f).translationY(0f).setDuration(150).start()
     }
 
-    /** Opens the editor on a widget: resize handles, Remove and Settings. */
+    // ---- Dragging: like the home grid, an outline where it would land and a Remove target ----
+
+    private var dragOverlay: SomethingAreaDragOverlay? = null
+
+    private fun startDrag() {
+        val launcher = launcher ?: return
+        AbstractFloatingView.closeOpenViews(launcher, false, AbstractFloatingView.TYPE_ACTION_POPUP)
+        dragOverlay?.let { launcher.dragLayer.removeView(it) }
+        val overlay = SomethingAreaDragOverlay(context, launcher.deviceProfile.insets.top)
+        val lp = com.android.launcher3.views.BaseDragLayer.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT,
+        )
+        lp.ignoreInsets = true
+        launcher.dragLayer.addView(overlay, lp)
+        dragOverlay = overlay
+    }
+
+    private fun dragMoved(id: Int, view: View, rawX: Float, rawY: Float) {
+        val overlay = dragOverlay ?: return
+        val overRemove = overlay.isOverRemove(rawX, rawY)
+        overlay.setRemoveHovered(overRemove)
+        view.alpha = if (overRemove) 0.5f else 1f
+        val target = if (overRemove) null else dropTarget(id, view)
+        overlay.showTarget(target?.let { pixelsInParent(it) }, cornerRadius(view))
+    }
+
+    private fun endDrag(id: Int, view: View, rawX: Float, rawY: Float, released: Boolean) {
+        val overlay = dragOverlay
+        val remove = released && overlay?.isOverRemove(rawX, rawY) == true
+        overlay?.let { launcher?.dragLayer?.removeView(it) }
+        dragOverlay = null
+        if (remove) {
+            remove(id)
+        } else {
+            drop(id, view)
+        }
+    }
+
+    /** [c] (this orientation's cells) in pixels in this view's parent, the drag layer. */
+    private fun pixelsInParent(c: Rect): android.graphics.RectF {
+        val x0 = this.left + translationX + c.left * (side + gap)
+        val y0 = this.top + translationY + c.top * (side + gap)
+        return android.graphics.RectF(
+            x0,
+            y0,
+            x0 + c.width() * side + (c.width() - 1) * gap,
+            y0 + c.height() * side + (c.height() - 1) * gap,
+        )
+    }
+
+    private fun cornerRadius(view: View): Float =
+        resources.getDimension(android.R.dimen.system_app_widget_background_radius)
+            .coerceAtMost(minOf(view.width, view.height) / 2f)
+
+    // ---- The long-press pop-up (Launcher3's, as for widgets on the home grid) ----------------
+
+    private fun showMenu(id: Int, view: View) {
+        val launcher = launcher ?: return
+        val info =
+            try {
+                manager?.getAppWidgetInfo(id)
+            } catch (e: RuntimeException) {
+                null
+            }
+        val sizes =
+            info?.let { SomethingWidgetCatalog.ownSizes(context, it) }.orEmpty()
+        val menu = buildList<PopupData> {
+            add(
+                PopupData(R.drawable.ic_remove_no_shadow, R.string.remove_drop_target_label, PopupCategory.SYSTEM_SHORTCUT) { _, _, _ ->
+                    // Not the list's own remove(): this is inside buildList
+                    this@SomethingWidgetArea.remove(id)
+                }
+            )
+            if (info?.configure != null) {
+                add(
+                    PopupData(R.drawable.ic_setting, R.string.widget_settings, PopupCategory.SYSTEM_SHORTCUT) { _, _, _ ->
+                        reconfigure(id)
+                    }
+                )
+            }
+            if (sizes.size > 1) {
+                add(
+                    PopupData(R.drawable.ic_widget, R.string.somethingos_widget_change_size, PopupCategory.SYSTEM_SHORTCUT) { _, _, _ ->
+                        changeSize(id, sizes)
+                    }
+                )
+            } else if ((info?.resizeMode ?: 0) != android.appwidget.AppWidgetProviderInfo.RESIZE_NONE) {
+                add(
+                    PopupData(R.drawable.ic_widget, R.string.somethingos_widget_resize, PopupCategory.SYSTEM_SHORTCUT) { _, _, _ ->
+                        edit(id)
+                    }
+                )
+            }
+        }
+        PopupContainer.showForMenuItems(launcher, view, menu)
+    }
+
+    /** SomethingOS's own widgets come in sizes: pick another one, as in the picker. */
+    private fun changeSize(id: Int, sizes: List<SomethingWidgetCatalog.Option>) {
+        val launcher = launcher ?: return
+        val item = items.firstOrNull { it.id == id } ?: return
+        val start = sizes.indexOfFirst { it.spanX == item.w && it.spanY == item.h }.coerceAtLeast(0)
+        SomethingWidgetDetailSheet(launcher, sizes.first().label, sizes, start) { option ->
+            resizeTo(id, option.spanX, option.spanY)
+        }
+            .open()
+    }
+
+    /** Gives a widget another size (portrait cells): in place if it fits, else anywhere free. */
+    private fun resizeTo(id: Int, w: Int, h: Int) {
+        val item = items.firstOrNull { it.id == id } ?: return
+        if (w == item.w && h == item.h) return
+        val others = items.filter { it.id != id }
+        fun fits(x: Int, y: Int) =
+            x >= 0 && y >= 0 && x + w <= SomethingSquareGrid.COLUMNS &&
+                y + h <= SomethingSquareGrid.AREA_CELLS && others.none { overlaps(it, x, y, w, h) }
+        val spot =
+            if (fits(item.x, item.y)) item.x to item.y
+            else
+                (0..(SomethingSquareGrid.AREA_CELLS - h)).asSequence()
+                    .flatMap { y -> (0..(SomethingSquareGrid.COLUMNS - w)).asSequence().map { x -> x to y } }
+                    .firstOrNull { (x, y) -> fits(x, y) }
+        if (spot == null) {
+            android.widget.Toast.makeText(context, R.string.out_of_space, android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        items = items.map { if (it.id == id) Item(id, spot.first, spot.second, w, h) else it }
+        save()
+        layoutWidgets()
+    }
+
+    /** Opens the resize frame on a widget (from the pop-up's Resize). */
     private fun edit(id: Int) {
         val launcher = launcher ?: return
         val item = items.firstOrNull { it.id == id } ?: return
@@ -483,8 +685,6 @@ constructor(context: Context, attrs: AttributeSet? = null) : FrameLayout(context
                 resizeY = (mode and android.appwidget.AppWidgetProviderInfo.RESIZE_VERTICAL) != 0,
                 isFree = { c -> isFree(id, c) },
                 onResize = { c -> update(id, c) },
-                onRemove = { remove(id) },
-                onSettings = if (info?.configure != null) ({ reconfigure(id) }) else null,
             )
             .open()
     }
@@ -624,6 +824,7 @@ constructor(context: Context, attrs: AttributeSet? = null) : FrameLayout(context
         const val REQUEST_PICK = 0x5301
         const val REQUEST_CONFIGURE = 0x5302
         const val REQUEST_RECONFIGURE = 0x5303
+        const val REQUEST_BIND = 0x5304
         /** How much a long-pressed widget grows. */
         private const val LIFT = 1.04f
     }
