@@ -28,7 +28,7 @@ class SomethingDockBackground(context: Context) : GradientDrawable() {
     }
 
     private companion object {
-        const val DARK = 0xE61C1C1C.toInt()
-        const val LIGHT = 0xE6F2F2F2.toInt()
+        const val DARK = 0xFF1C1C1C.toInt()
+        const val LIGHT = 0xFFF2F2F2.toInt()
     }
 }

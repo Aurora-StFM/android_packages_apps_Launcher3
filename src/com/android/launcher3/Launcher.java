@@ -1221,7 +1221,12 @@ public class Launcher extends StatefulActivity<LauncherState>
         mWorkspace.getPageIndicator().setPaintColor(Themes.getAttrBoolean(
                 this, R.attr.isWorkspaceDarkText) ? Color.BLACK : Color.WHITE);
 
-        mDepthBlurTargets = List.of(mWorkspace, mHotseat);
+        // SomethingOS: the widget area sits outside the workspace, so it's blurred with it
+        // (behind the app drawer)
+        View somethingWidgetArea = findViewById(R.id.somethingos_widget_area);
+        mDepthBlurTargets = somethingWidgetArea != null
+                ? List.of(mWorkspace, mHotseat, somethingWidgetArea)
+                : List.of(mWorkspace, mHotseat);
 
         mItemInflater = new ItemInflater<>(this, mAppWidgetHolder, getItemOnClickListener(),
                 mFocusHandler, new CellLayout(mWorkspace.getContext(), mWorkspace));
