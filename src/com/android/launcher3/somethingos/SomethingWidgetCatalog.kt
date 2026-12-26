@@ -66,23 +66,32 @@ object SomethingWidgetCatalog {
                 return emptyList()
             }
 
+        // SomethingOS's own widgets, grouped into families as NothingOS groups them (Clock:
+        // Analogue, Digital, World; Weather: ...), from SomethingWidgets' meta-data
         val own =
             providers
                 .filter { it.provider.packageName == SomethingStyle.WIDGETS_PACKAGE }
-                .map { info ->
-                    val label = info.loadLabel(pm) ?: ""
-                    val description = info.loadDescription(context)
-                    val sizes =
-                        sizesOf(pm, info)
-                            ?: listOf(defaultSpan(context, info))
+                .map { info -> info to meta(context, info) }
+                .groupBy { (info, meta) -> meta.family ?: info.loadLabel(pm).orEmpty() }
+                .map { (family, members) ->
+                    val sorted = members.sortedBy { it.second.order }
+                    val options =
+                        sorted.flatMap { (info, meta) ->
+                            val label = meta.kind ?: info.loadLabel(pm) ?: family
+                            val description = info.loadDescription(context)
+                            (sizesOf(pm, info) ?: listOf(defaultSpan(context, info))).map { (w, h) ->
+                                Option(info, w, h, label, description)
+                            }
+                        }
                     Entry(
-                        title = label,
-                        icon = safeIcon { info.loadIcon(context, density) },
-                        options = sizes.map { (w, h) -> Option(info, w, h, label, description) },
+                        title = family,
+                        icon = safeIcon { sorted.first().first.loadIcon(context, density) },
+                        options = options,
                         own = true,
-                        searchText = label.toString(),
+                        searchText = (listOf(family) + options.map { it.label.toString() }).joinToString(" "),
                     )
                 }
+                .sortedBy { it.title.toString().lowercase() }
 
         val apps =
             providers
@@ -137,6 +146,27 @@ object SomethingWidgetCatalog {
         return entries.filter { it.searchText.contains(q, ignoreCase = true) }
     }
 
+    /** A SomethingWidgets widget's family, kind and order in its family (its meta-data). */
+    private data class Meta(val family: String?, val kind: String?, val order: Int)
+
+    private fun meta(context: Context, info: AppWidgetProviderInfo): Meta {
+        val pm = context.packageManager
+        return try {
+            val data = pm.getReceiverInfo(info.provider, PackageManager.GET_META_DATA).metaData
+                ?: return Meta(null, null, 0)
+            val res = pm.getResourcesForApplication(info.provider.packageName)
+            fun text(key: String): String? =
+                data.getInt(key, 0).takeIf { it != 0 }?.let { res.getString(it) }
+            Meta(text(FAMILY_META), text(KIND_META), data.getInt(ORDER_META, 0))
+        } catch (e: Exception) {
+            Meta(null, null, 0)
+        }
+    }
+
+    private const val FAMILY_META = "org.somethingos.widget.family"
+    private const val KIND_META = "org.somethingos.widget.kind"
+    private const val ORDER_META = "org.somethingos.widget.order"
+
     private fun sizesOf(pm: PackageManager, info: AppWidgetProviderInfo): List<Pair<Int, Int>>? {
         val meta =
             try {
@@ -174,6 +204,27 @@ object SomethingWidgetCatalog {
 
     // ---- Previews ----------------------------------------------------------------------------
 
+    /**
+     * The preview the widget's app drew and handed to Android (AppWidgetManager's generated
+     * previews; SomethingWidgets draws its code-drawn widgets this way), or null. Looked up by
+     * name, as it's a newer, flagged API.
+     */
+    private fun generatedPreview(context: Context, info: AppWidgetProviderInfo): RemoteViews? =
+        try {
+            val manager = AppWidgetManager.getInstance(context)
+            val method =
+                AppWidgetManager::class.java.getMethod(
+                    "getWidgetPreview",
+                    android.content.ComponentName::class.java,
+                    android.os.UserHandle::class.java,
+                    Int::class.javaPrimitiveType,
+                )
+            method.invoke(manager, info.provider, info.profile, AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN)
+                as? RemoteViews
+        } catch (e: Exception) {
+            null
+        }
+
     /** The size in pixels of [spanX] x [spanY] cells on this home screen. */
     fun cellsToPixels(launcher: Launcher, spanX: Int, spanY: Int): Pair<Int, Int> {
         val profile = launcher.deviceProfile.workspaceProfile
@@ -195,7 +246,16 @@ object SomethingWidgetCatalog {
         frame.layoutParams = ViewGroup.LayoutParams(w, h)
         val info = option.info
         val content: View? =
-            if (info.previewLayout != 0) {
+            // A generated preview is drawn at the widget's main size only
+            (if (option.spanX == info.targetCellWidth && option.spanY == info.targetCellHeight) {
+                generatedPreview(launcher, info)
+            } else null)?.let { views ->
+                try {
+                    views.apply(launcher, frame)
+                } catch (e: RuntimeException) {
+                    null
+                }
+            } ?: if (info.previewLayout != 0) {
                 try {
                     RemoteViews(info.provider.packageName, info.previewLayout).apply(launcher, frame)
                 } catch (e: RuntimeException) {
